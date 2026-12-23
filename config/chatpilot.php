@@ -1,5 +1,9 @@
 <?php
 
+use App\Services\Ai\ClaudeProvider;
+use App\Services\Ai\GeminiProvider;
+use App\Services\Ai\OpenAiProvider;
+
 $languages = ['en', 'nl', 'de', 'fr', 'es', 'pt', 'tr', 'zh', 'ja', 'ko', 'ar', 'ru', 'hi'];
 
 return [
@@ -23,17 +27,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | CORS Allowed Origins
-    |--------------------------------------------------------------------------
-    |
-    | Origins allowed to make requests to the widget API.
-    | Use "*" during development, restrict to specific domains in production.
-    |
-    */
-    'allowed_origins' => env('CHATPILOT_ALLOWED_ORIGINS', '*'),
-
-    /*
-    |--------------------------------------------------------------------------
     | Rate Limiting
     |--------------------------------------------------------------------------
     |
@@ -52,6 +45,9 @@ return [
 
     'translation' => [
         'allowed_languages' => $languages,
+
+        // Official Google Cloud Translation API. Empty: use the free, unofficial client.
+        'google_api_key' => env('GOOGLE_TRANSLATE_API_KEY'),
     ],
 
     'observability' => [
@@ -164,9 +160,9 @@ return [
         |
         */
         'providers' => [
-            'gemini' => \App\Services\Ai\GeminiProvider::class,
-            'openai' => \App\Services\Ai\OpenAiProvider::class,
-            'claude' => \App\Services\Ai\ClaudeProvider::class,
+            'gemini' => GeminiProvider::class,
+            'openai' => OpenAiProvider::class,
+            'claude' => ClaudeProvider::class,
         ],
     ],
 

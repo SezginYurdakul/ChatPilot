@@ -22,7 +22,7 @@ class PresenceController extends Controller
 
         foreach ($siteIds as $siteId) {
             $wasOnline = AdminPresence::isOnline((string) $siteId);
-            AdminPresence::heartbeat($siteId);
+            AdminPresence::heartbeat((string) $siteId, (string) $request->user()->id);
             if (! $wasOnline) {
                 AdminStatusChanged::dispatch((string) $siteId, true);
             }
@@ -45,8 +45,9 @@ class PresenceController extends Controller
 
         foreach ($siteIds as $siteId) {
             $wasOnline = AdminPresence::isOnline((string) $siteId);
-            AdminPresence::markOffline($siteId);
-            if ($wasOnline) {
+            AdminPresence::markOffline((string) $siteId, (string) $request->user()->id);
+            // Other admins of the site may still be online
+            if ($wasOnline && ! AdminPresence::isOnline((string) $siteId)) {
                 AdminStatusChanged::dispatch((string) $siteId, false);
             }
         }

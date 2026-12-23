@@ -17,6 +17,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -47,7 +48,10 @@ class ProcessAiResponse implements ShouldQueue
 
     public function __construct(
         public Conversation $conversation,
-    ) {}
+    ) {
+        // Own queue and worker, so slow providers don't hold up translations and broadcasts
+        $this->onQueue('ai');
+    }
 
     public function retryUntil(): DateTimeInterface
     {
@@ -75,7 +79,8 @@ class ProcessAiResponse implements ShouldQueue
 
         // Inject visitor name into system prompt so AI can greet by name
         if ($conversation->visitor_name) {
-            $systemPrompt .= "\n\nThe visitor's name is: {$conversation->visitor_name}";
+            // Visitors choose this text themselves: keep it on one line
+            $systemPrompt .= "\n\nThe visitor's name is: ".Str::squish($conversation->visitor_name);
         }
 
         // Get the latest visitor message to send to the AI

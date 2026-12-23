@@ -3,8 +3,8 @@
 namespace App\Events;
 
 use App\Models\Conversation;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -24,14 +24,13 @@ class NewConversation implements ShouldBroadcast
     /**
      * Broadcast on the site's admin channel.
      */
-    public function broadcastOn(): Channel
+    public function broadcastOn(): PrivateChannel
     {
-        return new Channel("admin.site.{$this->conversation->site_id}");
+        return new PrivateChannel("admin.site.{$this->conversation->site_id}");
     }
 
     /**
-     * This channel is public, and knowing a conversation id is enough to listen to it.
-     * Send only a refresh signal; the admin panel loads details from the authenticated API.
+     * Only a refresh signal: the admin panel loads the details from the API.
      */
     public function broadcastWith(): array
     {

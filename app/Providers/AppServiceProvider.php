@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -33,6 +34,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Register model observers
         Message::observe(MessageObserver::class);
+
+        Password::defaults(fn () => Password::min(8));
 
         // Protect admin login endpoint from brute-force attempts.
         RateLimiter::for('admin-login', function (Request $request) {

@@ -32,12 +32,12 @@ That separation gives three major benefits:
 The admin presence flow in ChatPilot works like this:
 
 1. The admin dashboard sends a periodic heartbeat.
-2. The backend writes a Redis key with a TTL.
+2. The backend records the admin in a Redis key with a TTL.
 3. The backend broadcasts an `AdminStatusChanged` event through Reverb.
 4. The widget listens for this event and updates the UI in real time.
 5. When a visitor sends a message, the backend checks Redis.
-6. If admin is online, AI does not respond.
-7. If admin is offline, AI fallback is allowed.
+6. If at least one admin is online, AI does not respond.
+7. If no admin is online, AI fallback is allowed.
 
 This means Redis is not just for display state. It directly affects runtime behavior.
 
@@ -60,37 +60,74 @@ namespace App\Support;
 
 use Illuminate\Support\Facades\Cache;
 
+/**
+ * Tracks which admins are online per site.
+ * A site counts as online while at least one of its admins is.
+ */
 class AdminPresence
 {
     private const TTL_SECONDS = 30;
 
     private static function key(string $siteId): string
     {
-        return "chatpilot:admin_online:{$siteId}";
+        return "chatpilot:admins_online:{$siteId}";
     }
 
-    public static function heartbeat(string $siteId): void
+    public static function heartbeat(string $siteId, string $userId): void
     {
-        Cache::put(self::key($siteId), true, now()->addSeconds(self::TTL_SECONDS));
+        self::update($siteId, fn (array $admins) => [
+            ...$admins,
+            $userId => now()->addSeconds(self::TTL_SECONDS)->getTimestamp(),
+        ]);
     }
 
-    public static function markOffline(string $siteId): void
+    public static function markOffline(string $siteId, string $userId): void
     {
-        Cache::forget(self::key($siteId));
+        self::update($siteId, function (array $admins) use ($userId) {
+            unset($admins[$userId]);
+
+            return $admins;
+        });
     }
 
     public static function isOnline(string $siteId): bool
     {
-        return (bool) Cache::get(self::key($siteId), false);
+        return self::onlineAdmins($siteId) !== [];
+    }
+
+    /**
+     * @return array<string, int> Admin id => expiry timestamp
+     */
+    private static function onlineAdmins(string $siteId): array
+    {
+        return array_filter(
+            Cache::get(self::key($siteId), []),
+            fn (int $expiresAt) => $expiresAt > now()->getTimestamp(),
+        );
+    }
+
+    /**
+     * Admins share one cache entry, so lock it while changing it.
+     */
+    private static function update(string $siteId, callable $change): void
+    {
+        $key = self::key($siteId);
+
+        Cache::lock("{$key}:lock", 5)->block(3, fn () => Cache::put(
+            $key,
+            $change(self::onlineAdmins($siteId)),
+            self::TTL_SECONDS,
+        ));
     }
 }
 ```
 
 ### Why this is efficient
 
-- `heartbeat()` refreshes a short-lived key.
-- `markOffline()` removes it immediately.
-- `isOnline()` becomes a constant-time cache lookup.
+- `heartbeat()` refreshes one admin in a short-lived key.
+- `markOffline()` removes only that admin, so a colleague who is still online keeps the site online.
+- `isOnline()` is a single cache lookup.
+- Each admin has their own expiry time, and a short lock stops two admins from overwriting each other.
 - If the browser disappears unexpectedly, Redis TTL cleans up stale presence automatically.
 
 No database writes are required.
@@ -121,7 +158,7 @@ class PresenceController extends Controller
         $siteIds = $request->user()->accessibleSiteIds();
 
         foreach ($siteIds as $siteId) {
-            AdminPresence::heartbeat($siteId);
+            AdminPresence::heartbeat($siteId, $request->user()->id);
             AdminStatusChanged::dispatch((string) $siteId, true);
         }
 
@@ -137,8 +174,12 @@ class PresenceController extends Controller
         $siteIds = $request->user()->accessibleSiteIds();
 
         foreach ($siteIds as $siteId) {
-            AdminPresence::markOffline($siteId);
-            AdminStatusChanged::dispatch((string) $siteId, false);
+            AdminPresence::markOffline($siteId, $request->user()->id);
+
+            // Another admin of this site may still be online
+            if (! AdminPresence::isOnline($siteId)) {
+                AdminStatusChanged::dispatch((string) $siteId, false);
+            }
         }
 
         return response()->json(['online' => false]);
@@ -185,7 +226,7 @@ class AdminStatusChanged implements ShouldBroadcastNow
 
     public function broadcastOn(): Channel
     {
-        return new Channel("admin.site.{$this->siteId}");
+        return new Channel("site.{$this->siteId}");
     }
 
     public function broadcastWith(): array
@@ -196,6 +237,8 @@ class AdminStatusChanged implements ShouldBroadcastNow
     }
 }
 ```
+
+The channel is public because every visitor needs the status. It carries nothing but the online flag.
 
 ### Why `ShouldBroadcastNow` matters
 
@@ -333,8 +376,8 @@ The first version of ChatPilot used queued broadcasts for `MessageSent`. That ke
 namespace App\Events;
 
 use App\Models\Message;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -347,9 +390,9 @@ class MessageSent implements ShouldBroadcastNow
         public Message $message,
     ) {}
 
-    public function broadcastOn(): Channel
+    public function broadcastOn(): PrivateChannel
     {
-        return new Channel("conversation.{$this->message->conversation_id}");
+        return new PrivateChannel("conversation.{$this->message->conversation_id}");
     }
 
     public function broadcastWith(): array
@@ -368,6 +411,8 @@ class MessageSent implements ShouldBroadcastNow
     }
 }
 ```
+
+Conversations use private channels: the API only lets in the visitor who owns the conversation and the admins of its site.
 
 This makes the visitor-side widget and the admin-side panel behave like an actual chat product instead of a background-synced inbox.
 
@@ -406,7 +451,7 @@ export function conversationsPage() {
             for (const conversationId of nextConversationIds) {
                 if (this._boundConversationIds.has(conversationId)) continue
 
-                window.Echo.channel(`conversation.${conversationId}`)
+                window.Echo.private(`conversation.${conversationId}`)
                     .listen('MessageSent', (event) => this.handleRealtimeMessage(event?.message))
                     .listen('MessageRead', () => this.handleRealtimeRead(conversationId))
                     .listen('VisitorStatusChanged', (event) => this.handleVisitorStatus(conversationId, event?.online))
@@ -417,7 +462,7 @@ export function conversationsPage() {
             for (const siteId of nextSiteIds) {
                 if (this._boundSiteIds.has(siteId)) continue
 
-                window.Echo.channel(`admin.site.${siteId}`)
+                window.Echo.private(`admin.site.${siteId}`)
                     .listen('NewConversation', () => this.loadConversations(true))
 
                 this._boundSiteIds.add(siteId)

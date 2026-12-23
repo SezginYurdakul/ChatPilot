@@ -84,6 +84,11 @@
                     </a>
                 </nav>
                 <div class="p-3 border-t border-gray-700">
+                    <button @click="openPasswordForm()"
+                            class="flex items-center w-full px-3 py-2 rounded-lg text-sm text-gray-300 hover:bg-gray-800 hover:text-white transition-colors">
+                        <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                        Change password
+                    </button>
                     <button @click="logout()"
                             class="flex items-center w-full px-3 py-2 rounded-lg text-sm text-gray-300 hover:bg-gray-800 hover:text-white transition-colors">
                         <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
@@ -91,6 +96,36 @@
                     </button>
                 </div>
             </aside>
+
+            {{-- Change password modal --}}
+            <template x-if="passwordForm">
+                <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" @click.self="passwordForm = null">
+                    <form data-password-form class="bg-white rounded-xl shadow-xl w-full max-w-md p-6 mx-4" @submit.prevent="changePassword()">
+                        <h3 class="text-lg font-bold mb-4">Change Password</h3>
+                        <div x-show="passwordError" x-cloak class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg" x-text="passwordError"></div>
+                        <p x-show="passwordSaved" x-cloak class="mb-4 p-3 bg-green-50 border border-green-200 text-green-700 text-sm rounded-lg">Password changed. Your other sessions were logged out.</p>
+                        <div class="space-y-4" x-show="!passwordSaved">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Current password</label>
+                                <input type="password" x-model="passwordForm.current_password" autocomplete="current-password" required class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">New password</label>
+                                <input type="password" x-model="passwordForm.password" autocomplete="new-password" required class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Repeat new password</label>
+                                <input type="password" x-model="passwordForm.password_confirmation" autocomplete="new-password" required class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                        <div class="flex justify-end gap-3 mt-6">
+                            <button type="button" @click="passwordForm = null" class="px-4 py-2 text-sm text-gray-600 hover:text-gray-800" x-text="passwordSaved ? 'Close' : 'Cancel'"></button>
+                            <button type="submit" x-show="!passwordSaved" :disabled="passwordSaving"
+                                    class="px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-medium hover:bg-gray-800 disabled:opacity-50 transition-colors">Save</button>
+                        </div>
+                    </form>
+                </div>
+            </template>
 
             {{-- Mobile overlay --}}
             <div x-show="sidebarOpen" @click="sidebarOpen = false" class="fixed inset-0 bg-black/50 z-30 md:hidden" x-cloak></div>
@@ -364,6 +399,9 @@
                                                     <td class="px-4 py-3 text-sm text-gray-600 max-w-sm truncate" :title="userSitesLabel(u)" x-text="userSitesLabel(u)"></td>
                                                     <td class="px-4 py-3 text-sm text-gray-500" x-text="formatDate(u.created_at)"></td>
                                                     <td class="px-4 py-3 text-right">
+                                                        <button @click="openReset(u)"
+                                                                x-show="u.id !== $store.appState.user?.id"
+                                                                class="text-gray-600 hover:text-gray-900 text-sm font-medium mr-3">Reset password</button>
                                                         <button @click="deleteUser(u)"
                                                                 x-show="u.id !== $store.appState.user?.id"
                                                                 :disabled="deletingId === u.id"
@@ -381,6 +419,24 @@
 
                             <template x-if="!loading && !users.length">
                                 <div class="text-center py-12 text-gray-500">No users found.</div>
+                            </template>
+
+                            {{-- Reset password modal --}}
+                            <template x-if="resetUser">
+                                <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" @click.self="resetUser = null">
+                                    <form class="bg-white rounded-xl shadow-xl w-full max-w-md p-6 mx-4" @submit.prevent="submitReset()">
+                                        <h3 class="text-lg font-bold mb-1">Reset Password</h3>
+                                        <p class="text-sm text-gray-500 mb-4" x-text="resetUser.email + ' will be logged out everywhere.'"></p>
+                                        <div x-show="formError" x-cloak class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg" x-text="formError"></div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">New password</label>
+                                        <input type="password" x-model="resetPassword" autocomplete="new-password" required class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                        <div class="flex justify-end gap-3 mt-6">
+                                            <button type="button" @click="resetUser = null" class="px-4 py-2 text-sm text-gray-600 hover:text-gray-800">Cancel</button>
+                                            <button type="submit" :disabled="saving"
+                                                    class="px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-medium hover:bg-gray-800 disabled:opacity-50 transition-colors">Reset</button>
+                                        </div>
+                                    </form>
+                                </div>
                             </template>
 
                             {{-- Create user modal --}}
@@ -525,6 +581,7 @@
                                             <input type="text" x-model="form.domain"
                                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                                                    placeholder="example.com">
+                                            <p class="text-xs text-gray-500 mt-1">The widget only works on these domains (comma-separated, subdomains included).</p>
                                         </div>
                                         <div class="flex items-center gap-3">
                                             <label class="relative inline-flex items-center cursor-pointer">

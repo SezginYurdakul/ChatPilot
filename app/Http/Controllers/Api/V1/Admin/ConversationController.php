@@ -56,7 +56,11 @@ class ConversationController extends Controller
             return $conversation;
         });
 
-        return response()->json($conversations);
+        return response()->json([
+            ...$conversations->toArray(),
+            // Live channels to join, also for sites that have no conversation in this list yet
+            'site_ids' => $siteIds,
+        ]);
     }
 
     /**
@@ -78,26 +82,14 @@ class ConversationController extends Controller
             $conversation->update(['metadata' => $metadata]);
         }
 
-        $conversation->load('messages');
+        $conversation->load(['messages' => fn ($query) => $query->orderBy('created_at')->orderBy('id')]);
 
         // Backfill missing visitor -> admin translations for the currently selected admin language.
         if ($preferredLanguage !== '' && in_array($preferredLanguage, $allowedLanguages, true)) {
             foreach ($conversation->messages as $message) {
-                if ($message->sender_type !== 'visitor') {
-                    continue;
+                if ($message->sender_type === 'visitor') {
+                    TranslateMessage::dispatchIfMissing($message, $preferredLanguage);
                 }
-
-                $sourceLanguage = strtolower(trim((string) ($message->language ?? '')));
-                if ($sourceLanguage === '' || $sourceLanguage === $preferredLanguage) {
-                    continue;
-                }
-
-                $translations = $message->translations ?? [];
-                if (! empty($translations[$preferredLanguage])) {
-                    continue;
-                }
-
-                TranslateMessage::dispatch($message, $preferredLanguage);
             }
         }
 

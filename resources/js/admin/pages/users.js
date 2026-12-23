@@ -9,6 +9,8 @@ export function usersPage() {
         formError: '',
         saving: false,
         deletingId: null,
+        resetUser: null,
+        resetPassword: '',
 
         init() {
             Promise.all([this.loadUsers(), this.loadSites()])
@@ -51,7 +53,7 @@ export function usersPage() {
             this.formError = ''
             if (!this.form.name.trim()) { this.formError = 'Name is required'; return }
             if (!this.form.email.trim()) { this.formError = 'Email is required'; return }
-            if (!this.form.password || this.form.password.length < 6) { this.formError = 'Password must be at least 6 characters'; return }
+            if (!this.form.password || this.form.password.length < 8) { this.formError = 'Password must be at least 8 characters'; return }
             if (!this.form.site_ids.length) { this.formError = 'Select at least one site'; return }
 
             this.saving = true
@@ -81,6 +83,29 @@ export function usersPage() {
                 this.error = err.data?.message || err.message || 'Failed to delete user'
             } finally {
                 this.deletingId = null
+            }
+        },
+
+        openReset(user) {
+            this.resetUser = user
+            this.resetPassword = ''
+            this.formError = ''
+        },
+
+        async submitReset() {
+            this.formError = ''
+            if (this.resetPassword.length < 8) { this.formError = 'Password must be at least 8 characters'; return }
+
+            this.saving = true
+            try {
+                await window.__chatpilot_api.patch(`/v1/admin/users/${this.resetUser.id}/password`, {
+                    password: this.resetPassword,
+                })
+                this.resetUser = null
+            } catch (err) {
+                this.formError = err.data?.message || err.message || 'Failed to reset password'
+            } finally {
+                this.saving = false
             }
         },
 

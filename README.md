@@ -10,7 +10,7 @@ Built with Laravel 12, PostgreSQL, Redis, and Laravel Reverb for WebSocket suppo
 - **AI auto-reply** — Pluggable AI providers (Gemini, OpenAI, Claude) respond when admins are offline
 - **Real-time messaging** — WebSocket-powered via Laravel Reverb (typing indicators, instant delivery)
 - **Auto-translation** — Messages translated between admin and visitor languages via Google Translate
-- **Admin presence** — Real-time online/offline status with heartbeat; AI only responds when admin is offline
+- **Admin presence** — Real-time online/offline status with heartbeat; AI only responds when every admin of the site is offline
 - **Admin panel** — Built-in SPA at `/admin` with Alpine.js (dashboard, conversations, sites)
 - **Schema-driven settings** — Add new site settings without code changes
 - **Rate limiting** — Per-site message throttling, per-client conversation limits, and a per-site cap on AI requests
@@ -49,7 +49,7 @@ Built with Laravel 12, PostgreSQL, Redis, and Laravel Reverb for WebSocket suppo
 | WebSocket | Laravel Reverb |
 | Auth | Laravel Sanctum (token-based) |
 | AI Providers | Google Gemini, OpenAI, Anthropic Claude (pluggable) |
-| Translation | Google Translate (`stichoza/google-translate-php`) |
+| Translation | Google Cloud Translation when `GOOGLE_TRANSLATE_API_KEY` is set, otherwise the free, unofficial `stichoza/google-translate-php` client |
 | Admin Frontend | Alpine.js + Tailwind CSS |
 | Containerization | Docker Compose |
 | Testing | PHPUnit 11, SQLite in-memory |
@@ -92,7 +92,8 @@ curl http://localhost:8080/api/health
 | PostgreSQL | `5432` | Primary database |
 | Redis | `6379` | Queue broker & cache |
 | Reverb | `9090` | WebSocket server |
-| Queue Worker | — | Processes AI responses asynchronously |
+| `queue` | — | Worker for broadcasts and translations (`default`, `translations`) |
+| `queue-ai` | — | Worker for AI responses (`ai`), so a slow provider does not delay the rest |
 
 ## API Reference
 
@@ -122,6 +123,8 @@ API errors return a stable envelope:
 
 Used by the chat widget embedded on customer websites. Authenticated via `X-Site-Key` header.
 
+A site key only works in browsers on the site's own domain. The `domain` field of a site takes one or more comma-separated domains (`example.com, localhost`); subdomains are included. Other origins get `403 origin_not_allowed`. The check is skipped when `APP_ENV=local`, and for requests without an `Origin` header (server-side clients), so it does not replace the rate limits.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/v1/site/config` | Get widget configuration |
@@ -130,11 +133,12 @@ Used by the chat widget embedded on customer websites. Authenticated via `X-Site
 | `POST` | `/v1/conversations/{id}/messages` | Send a visitor message |
 | `POST` | `/v1/conversations/{id}/heartbeat` | Mark visitor online (30s TTL, the widget calls it every 10s) |
 | `POST` | `/v1/conversations/{id}/offline` | Mark visitor offline |
+| `POST` | `/v1/conversations/{id}/broadcasting/auth` | Authorize the private WebSocket channel of this conversation |
 
 **Required headers:**
 ```
 X-Site-Key: sk_your_site_api_key
-X-Visitor-Token: token_from_create_conversation    # message endpoints only
+X-Visitor-Token: token_from_create_conversation    # all /v1/conversations/{id}/... endpoints
 ```
 
 ### Admin Auth
@@ -144,6 +148,8 @@ X-Visitor-Token: token_from_create_conversation    # message endpoints only
 | `POST` | `/v1/auth/login` | Login, returns Bearer token |
 | `GET` | `/v1/auth/user` | Get current user (includes `role`) |
 | `POST` | `/v1/auth/logout` | Invalidate token |
+| `PATCH` | `/v1/auth/password` | Change own password (`current_password`, `password`, `password_confirmation`); logs out other sessions |
+| `POST` | `/v1/admin/broadcasting/auth` | Authorize a private WebSocket channel |
 
 ### Admin Conversations
 
@@ -174,7 +180,7 @@ Super admin only.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/v1/admin/presence/heartbeat` | Mark admin online (30s TTL, the panel calls it every 10s) |
-| `POST` | `/v1/admin/presence/offline` | Mark admin offline (on logout/tab close) |
+| `POST` | `/v1/admin/presence/offline` | Mark admin offline (on logout/tab close); the site stays online while another admin is |
 
 ### Admin User Management (Super Admin Only)
 
@@ -182,6 +188,7 @@ Super admin only.
 |--------|----------|-------------|
 | `GET` | `/v1/admin/users` | List all users |
 | `POST` | `/v1/admin/users` | Create a new user (`role`: `admin` or `super_admin`) |
+| `PATCH` | `/v1/admin/users/{id}/password` | Reset another user's password (`password`); logs them out everywhere |
 | `DELETE` | `/v1/admin/users/{id}` | Delete a user (cannot delete self) |
 
 ### Admin Analytics
@@ -227,7 +234,7 @@ Visitor sends message
   → MessageObserver detects new visitor message
   → Dispatches TranslateMessage job (visitor → admin language)
   → Checks: AI provider configured? respond_when_offline enabled? Admin offline?
-  → Dispatches ProcessAiResponse job to Redis queue
+  → Dispatches ProcessAiResponse job to the `ai` queue in Redis
   → Queue worker picks up the job
     → Broadcasts "AI is typing..." indicator
     → Builds conversation history (last 10 messages)
@@ -281,9 +288,11 @@ That's it. The provider is immediately available via the admin API.
 
 ## Real-time Events
 
-ChatPilot uses Laravel Reverb for WebSocket broadcasting on two channel families.
+ChatPilot uses Laravel Reverb for WebSocket broadcasting on three channel families.
 
-### Conversation Channel: `conversation.{id}`
+### Conversation Channel (private): `conversation.{id}`
+
+Open to the visitor who owns the conversation and to admins of its site.
 
 | Event | Payload | Trigger |
 |-------|---------|---------|
@@ -293,19 +302,28 @@ ChatPilot uses Laravel Reverb for WebSocket broadcasting on two channel families
 | `MessageRead` | `{read_at: "ISO8601"}` | Admin marks messages as read |
 | `VisitorStatusChanged` | `{visitor_online: bool}` | Visitor goes online/offline |
 
-### Admin Channel: `admin.site.{siteId}`
+### Admin Channel (private): `admin.site.{siteId}`
+
+Open to admins of the site.
 
 | Event | Payload | Trigger |
 |-------|---------|---------|
 | `NewConversation` | `{site_id}` | Visitor starts a new conversation (clients reload the list from the API) |
-| `AdminStatusChanged` | `{online: bool}` | Admin goes online/offline |
 
-Both channel families are public. Anyone who knows a conversation id can listen to it, so never send conversation ids or visitor tokens to `admin.site.{siteId}`.
+### Site Channel (public): `site.{siteId}`
 
-### Connecting from the Widget
+| Event | Payload | Trigger |
+|-------|---------|---------|
+| `AdminStatusChanged` | `{online: bool}` | The site goes online/offline |
+
+Anyone can listen to this channel, so never send conversation data to it.
+
+### Connecting
+
+Private channels need permission from the API: admins get it from `/v1/admin/broadcasting/auth` with their Bearer token (see `resources/js/echo.js`), visitors from `/v1/conversations/{id}/broadcasting/auth` with their site key and visitor token (see `src/websocket.js` in the ChatPilotWidget project).
 
 ```javascript
-Echo.channel(`conversation.${conversationId}`)
+Echo.private(`conversation.${conversationId}`)
   .listen('MessageSent', (e) => appendMessage(e.message))
   .listen('MessageTranslated', (e) => updateTranslation(e.message_id, e.translations))
   .listen('TypingStarted', (e) => showTypingIndicator(e.sender_type));
@@ -313,7 +331,7 @@ Echo.channel(`conversation.${conversationId}`)
 
 ## Auto-Translation
 
-Messages are automatically translated between admin and visitor languages using Google Translate.
+Messages are automatically translated between admin and visitor languages using Google Translate. Set `GOOGLE_TRANSLATE_API_KEY` to use the official Cloud Translation API (billed by Google). Without it an unofficial free client is used, which Google can block or change at any time.
 
 - **Visitor messages** are translated to the admin's language (`site.settings.language`, default: `en`)
 - **Admin messages** are translated to the visitor's language (`conversation.metadata.language`)
@@ -326,7 +344,7 @@ Messages are automatically translated between admin and visitor languages using 
 ],
 ```
 
-Translation runs asynchronously via the `TranslateMessage` queue job. When complete, a `MessageTranslated` event is broadcast so the widget/admin panel can update in real time.
+Translation runs asynchronously via the `TranslateMessage` queue job. When complete, a `MessageTranslated` event is broadcast so the widget/admin panel can update in real time. Missing translations are queued again when a conversation is opened, but a failed one is not retried for 10 minutes.
 
 ## Schema-Driven Settings
 
@@ -358,7 +376,8 @@ The frontend fetches the schema via `GET /v1/admin/sites/settings-schema` and re
 app/
 ├── Console/
 │   └── Commands/
-│       └── CreateAdminCommand.php   # php artisan chatpilot:create-admin
+│       ├── CreateAdminCommand.php   # php artisan chatpilot:create-admin
+│       └── ResetPasswordCommand.php # php artisan chatpilot:reset-password
 ├── Events/                          # WebSocket broadcast events
 │   ├── AdminStatusChanged.php       # Admin online/offline status
 │   ├── MessageRead.php
@@ -376,6 +395,7 @@ app/
 │   │   │   ├── StatsController.php
 │   │   │   └── UserController.php     # User management (super admin)
 │   │   └── Widget/                  # Chat widget endpoints
+│   │       ├── BroadcastAuthController.php # Private channel permission for visitors
 │   │       ├── ConfigController.php
 │   │       ├── ConversationController.php
 │   │       └── MessageController.php
@@ -471,6 +491,12 @@ GEMINI_API_KEY=                      # for app-level Gemini access
 CLAUDE_API_KEY=                      # for app-level Claude access
 CLAUDE_MODEL=claude-opus-5-6
 
+# Translation (optional)
+GOOGLE_TRANSLATE_API_KEY=            # official Cloud Translation API; empty = free, unofficial client
+
+# Network
+NGINX_BIND=127.0.0.1                 # host address nginx listens on; 0.0.0.0 opens it to the network
+
 # Limits and sessions (optional)
 CHATPILOT_CONVERSATIONS_PER_MINUTE=5 # new conversations per client IP and site (raise for load tests)
 CHATPILOT_CONVERSATIONS_PER_HOUR=30
@@ -529,6 +555,20 @@ curl -X POST http://localhost:8080/api/v1/admin/users \
 # Delete a user
 curl -X DELETE http://localhost:8080/api/v1/admin/users/{user_id} \
   -H "Authorization: Bearer <super_admin_token>"
+
+# Reset a password (at least 8 characters)
+curl -X PATCH http://localhost:8080/api/v1/admin/users/{user_id}/password \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <super_admin_token>" \
+  -d '{"password":"new-password"}'
+```
+
+### Passwords
+
+Everyone can change their own password with "Change password" in the admin panel, and super admins can reset the password of other users on the Users page. There is no reset by e-mail. A super admin who is locked out can be reset on the server (asks for the password when `--password` is left out):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app php artisan chatpilot:reset-password admin@example.com
 ```
 
 ### Via Database Seeder
@@ -584,12 +624,13 @@ Production PostgreSQL is bound to `127.0.0.1:5433`, not all network interfaces. 
 
 | Service | Port | Description |
 |---------|------|-------------|
-| Nginx | `8090` | HTTP gateway (Cloudflare Tunnel target) |
+| Nginx | `localhost:8090` | HTTP gateway (Cloudflare Tunnel target); host-local unless `NGINX_BIND` is changed |
 | PHP-FPM | — | Laravel application |
 | PostgreSQL | `localhost:5433` | Database (host-local only, persistent external volume) |
 | Redis | `6379` | Queue, cache, sessions |
 | Reverb | `9090` | WebSocket server |
-| Queue | — | Async job processing |
+| `queue` | — | Broadcasts and translations |
+| `queue-ai` | — | AI responses |
 
 ### Cloudflare Tunnel
 
@@ -643,7 +684,7 @@ After deploying, embed the widget on any website:
 </script>
 ```
 
-Get the site key from the admin panel at `/admin#sites`.
+Get the site key from the admin panel at `/admin#sites`. The domain of the page must be in the site's `domain` field. To try the live widget on your own machine, add `localhost` to it.
 
 ### Development Notes
 
@@ -674,14 +715,14 @@ Do not run tests with `docker compose exec app php artisan test` on live/dev dat
 CI runs both style checks and the full PHPUnit suite on every push and pull request via GitHub Actions (`.github/workflows/ci.yml`).
 
 Tests use SQLite in-memory database with `RefreshDatabase` trait. The suite includes:
-- **Feature tests:** Auth (login, logout, user), Widget API, Admin Conversations, Admin Sites, Admin Stats, Admin Presence, Admin User Management, Health
+- **Feature tests:** Auth (login, logout, user), Widget API, Admin Conversations, Admin Sites, Admin Stats, Admin Presence, Admin User Management, Passwords, Channel Authorization, Health
 - **Unit tests:** AiService, ClaudeProvider, ProcessAiResponse, SettingsValidator, MessageObserver, TranslateMessage, EnsureSuperAdmin
 
 ## Postman Collection
 
 Import the included files into Postman for interactive API testing:
 
-- `ChatPilot.postman_collection.json` — All 24 endpoints with auto-tests
+- `ChatPilot.postman_collection.json` — 24 endpoints with auto-tests
 - `ChatPilot.postman_environment.json` — Local environment with auto-populated variables
 
 **Quick start:** Run **Login** → **List Sites** → all variables auto-populate. Then test any endpoint.

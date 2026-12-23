@@ -5,9 +5,9 @@ namespace App\Http\Controllers\Api\V1\Widget;
 use App\Events\MessageSent;
 use App\Http\Controllers\Controller;
 use App\Jobs\TranslateMessage;
-use App\Models\Message;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class MessageController extends Controller
 {
@@ -32,13 +32,14 @@ class MessageController extends Controller
             $conversation->update(['metadata' => $metadata]);
         }
 
-        $query = $conversation->messages()->orderBy('created_at');
+        $query = $conversation->messages()->orderBy('created_at')->orderBy('id');
 
         // Incremental fetch: only return messages after the given ID
         if ($afterId = $request->query('after')) {
-            $afterMessage = Message::find($afterId);
+            $afterMessage = Str::isUuid($afterId) ? $conversation->messages()->find($afterId) : null;
             if ($afterMessage) {
-                $query->where('created_at', '>', $afterMessage->created_at);
+                // Timestamps have whole seconds; ids are time-ordered and break the tie
+                $query->whereRowValues(['created_at', 'id'], '>', [$afterMessage->getRawOriginal('created_at'), $afterMessage->id]);
             }
         }
 
@@ -47,21 +48,9 @@ class MessageController extends Controller
         // Backfill missing admin -> visitor translations for currently selected visitor language.
         if ($preferredLanguage !== '' && in_array($preferredLanguage, $allowedLanguages, true)) {
             foreach ($messages as $message) {
-                if ($message->sender_type !== 'admin') {
-                    continue;
+                if ($message->sender_type === 'admin') {
+                    TranslateMessage::dispatchIfMissing($message, $preferredLanguage);
                 }
-
-                $sourceLanguage = strtolower(trim((string) ($message->language ?? '')));
-                if ($sourceLanguage === '' || $sourceLanguage === $preferredLanguage) {
-                    continue;
-                }
-
-                $translations = $message->translations ?? [];
-                if (! empty($translations[$preferredLanguage])) {
-                    continue;
-                }
-
-                TranslateMessage::dispatch($message, $preferredLanguage);
             }
         }
 

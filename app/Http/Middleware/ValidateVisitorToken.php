@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Conversation;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class ValidateVisitorToken
@@ -28,9 +29,13 @@ class ValidateVisitorToken
         // Check if token matches the conversation from the URL
         $conversationId = $request->route('conversation');
 
-        $conversation = Conversation::where('id', $conversationId)
-            ->where('visitor_token', $visitorToken)
-            ->first();
+        // PostgreSQL raises an error when a uuid column is compared with anything else
+        $conversation = Str::isUuid($conversationId)
+            ? Conversation::where('id', $conversationId)
+                ->where('site_id', $request->attributes->get('site')?->id)
+                ->where('visitor_token', $visitorToken)
+                ->first()
+            : null;
 
         if (! $conversation) {
             return response()->json([

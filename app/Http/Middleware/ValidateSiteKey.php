@@ -36,6 +36,16 @@ class ValidateSiteKey
             ], 401);
         }
 
+        // Browsers always send Origin on cross-origin calls, so a copied key does not work on another website.
+        $origin = $request->headers->get('Origin');
+
+        if ($origin !== null && ! app()->isLocal() && ! $site->allowsOrigin($origin)) {
+            return response()->json([
+                'error' => 'origin_not_allowed',
+                'message' => 'This site key is not valid for this website.',
+            ], 403);
+        }
+
         // Attach site to request so controllers can access it
         $request->merge(['site' => $site]);
         $request->attributes->set('site', $site);

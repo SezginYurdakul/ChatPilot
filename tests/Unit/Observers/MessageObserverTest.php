@@ -156,7 +156,7 @@ class MessageObserverTest extends TestCase
         $conversation = $this->createConversation($site);
 
         // Admin is online
-        AdminPresence::heartbeat($site->id);
+        AdminPresence::heartbeat($site->id, $user->id);
 
         Message::create([
             'conversation_id' => $conversation->id,

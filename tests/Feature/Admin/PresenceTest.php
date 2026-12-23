@@ -33,7 +33,7 @@ class PresenceTest extends TestCase
         $site = $this->createSite($user);
 
         // First go online
-        AdminPresence::heartbeat($site->id);
+        AdminPresence::heartbeat($site->id, $user->id);
         $this->assertTrue(AdminPresence::isOnline($site->id));
 
         // Then go offline
@@ -101,7 +101,7 @@ class PresenceTest extends TestCase
         [$user, $token] = $this->createAuthenticatedUser();
         $site = $this->createSite($user);
 
-        AdminPresence::heartbeat($site->id);
+        AdminPresence::heartbeat($site->id, $user->id);
 
         $this->postJson('/api/v1/admin/presence/offline', [], $this->authHeaders($token))
             ->assertOk();
@@ -145,5 +145,26 @@ class PresenceTest extends TestCase
 
         $this->assertFalse(AdminPresence::isOnline($site->id));
         Event::assertNotDispatched(AdminStatusChanged::class);
+    }
+
+    public function test_site_stays_online_while_another_admin_is_online(): void
+    {
+        Event::fake([AdminStatusChanged::class]);
+        [$first, $token] = $this->createAuthenticatedUser();
+        $second = $this->createUser();
+        $site = $this->createSite($first);
+        AdminPresence::heartbeat($site->id, $first->id);
+        AdminPresence::heartbeat($site->id, $second->id);
+
+        $this->postJson('/api/v1/admin/presence/offline', [], $this->authHeaders($token))->assertOk();
+        $this->assertTrue(AdminPresence::isOnline($site->id));
+        Event::assertNotDispatched(AdminStatusChanged::class);
+
+        // The second admin disappears without a signal; the first one's heartbeat must not keep them online
+        $this->travel(20)->seconds();
+        AdminPresence::heartbeat($site->id, $first->id);
+        $this->travel(15)->seconds();
+        AdminPresence::markOffline($site->id, $first->id);
+        $this->assertFalse(AdminPresence::isOnline($site->id));
     }
 }

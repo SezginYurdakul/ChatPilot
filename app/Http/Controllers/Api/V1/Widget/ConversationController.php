@@ -21,6 +21,13 @@ class ConversationController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $request->validate([
+            'visitor_name' => 'nullable|string|max:100',
+            'metadata' => 'nullable|array',
+            'metadata.page_url' => 'nullable|string',
+            'metadata.language' => 'nullable|string|max:5',
+        ]);
+
         $site = $request->attributes->get('site');
 
         $conversation = Conversation::create([
@@ -30,7 +37,8 @@ class ConversationController extends Controller
             'metadata' => [
                 'ip' => $request->ip(),
                 'user_agent' => $request->userAgent(),
-                'page_url' => $request->input('metadata.page_url'),
+                // Long tracking URLs must not stop a visitor from starting a chat
+                'page_url' => Str::limit((string) $request->input('metadata.page_url'), 2048, '') ?: null,
                 'language' => $request->input('metadata.language'),
             ],
         ]);

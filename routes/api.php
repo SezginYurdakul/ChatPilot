@@ -30,6 +30,7 @@ Route::prefix('v1')->middleware(ValidateSiteKey::class)->group(function () {
                 ->middleware(RateLimitChat::class);
             Route::post('heartbeat', [Widget\PresenceController::class, 'heartbeat']);
             Route::post('offline', [Widget\PresenceController::class, 'offline']);
+            Route::post('broadcasting/auth', [Widget\BroadcastAuthController::class, 'store']);
         });
 });
 
@@ -52,6 +53,7 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     // Auth
     Route::post('auth/logout', [Admin\AuthController::class, 'logout']);
     Route::get('auth/user', [Admin\AuthController::class, 'user']);
+    Route::patch('auth/password', [Admin\AuthController::class, 'updatePassword'])->middleware('throttle:6,1');
 
     // Admin conversation management
     Route::prefix('admin')->group(function () {
@@ -79,6 +81,7 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
             // User management
             Route::get('users', [Admin\UserController::class, 'index']);
             Route::post('users', [Admin\UserController::class, 'store']);
+            Route::patch('users/{user}/password', [Admin\UserController::class, 'resetPassword']);
             Route::delete('users/{user}', [Admin\UserController::class, 'destroy']);
         });
     });

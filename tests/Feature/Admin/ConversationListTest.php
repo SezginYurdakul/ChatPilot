@@ -103,4 +103,16 @@ class ConversationListTest extends TestCase
             ->assertJsonPath('data.0.unread_count', 1)
             ->assertJsonMissingPath('data.0.visitor_token');
     }
+
+    public function test_list_names_every_site_of_the_admin_for_live_updates(): void
+    {
+        [$admin, $token] = $this->createAuthenticatedUser();
+        $withoutConversations = $this->createSite($admin);
+        $this->createSite($this->createUser());
+
+        $this->getJson('/api/v1/admin/conversations', $this->authHeaders($token))
+            ->assertOk()
+            ->assertJsonPath('data', [])
+            ->assertJsonPath('site_ids', [$withoutConversations->id]);
+    }
 }

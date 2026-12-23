@@ -3,6 +3,8 @@
 namespace Tests\Unit\Services;
 
 use App\Models\Message;
+use App\Services\Ai\GeminiProvider;
+use App\Services\Ai\OpenAiProvider;
 use App\Services\AiService;
 use RuntimeException;
 use Tests\TestCase;
@@ -47,7 +49,7 @@ class AiServiceTest extends TestCase
 
         $provider = (new AiService)->resolve($site);
 
-        $this->assertInstanceOf(\App\Services\Ai\GeminiProvider::class, $provider);
+        $this->assertInstanceOf(GeminiProvider::class, $provider);
     }
 
     public function test_resolve_returns_openai_provider(): void
@@ -60,7 +62,7 @@ class AiServiceTest extends TestCase
 
         $provider = (new AiService)->resolve($site);
 
-        $this->assertInstanceOf(\App\Services\Ai\OpenAiProvider::class, $provider);
+        $this->assertInstanceOf(OpenAiProvider::class, $provider);
     }
 
     public function test_build_history_returns_formatted_messages(): void

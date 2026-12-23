@@ -42,7 +42,7 @@ If `postgres` superuser name is different, replace `-U postgres` with your super
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T app php artisan config:clear
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --force-recreate app queue reverb
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --force-recreate app queue queue-ai reverb
 ```
 
 ## 4. Verify connectivity
@@ -75,7 +75,7 @@ If there is an outage after rotation:
 
 1. Set previous known-good value back in `.env` (`DB_PASSWORD=...`)
 2. Run the same `ALTER USER` command with previous password
-3. Recreate `app`, `queue`, and `reverb` again
+3. Recreate `app`, `queue`, `queue-ai`, and `reverb` again
 
 ## Notes
 

@@ -2,12 +2,13 @@
 
 namespace Database\Factories;
 
+use App\Models\Conversation;
 use App\Models\Site;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Conversation>
+ * @extends Factory<Conversation>
  */
 class ConversationFactory extends Factory
 {

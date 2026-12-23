@@ -5,6 +5,10 @@ export function layoutComponent() {
         _beforeUnloadHandler: null,
         _initialized: false,
         _offlineSent: false,
+        passwordForm: null,
+        passwordError: '',
+        passwordSaved: false,
+        passwordSaving: false,
 
         init() {
             if (this._initialized) {
@@ -25,6 +29,28 @@ export function layoutComponent() {
 
             if (window.__chatpilot_app && typeof window.__chatpilot_app.logout === 'function') {
                 window.__chatpilot_app.logout({ skipOffline: true })
+            }
+        },
+
+        openPasswordForm() {
+            this.passwordForm = { current_password: '', password: '', password_confirmation: '' }
+            this.passwordError = ''
+            this.passwordSaved = false
+        },
+
+        async changePassword() {
+            this.passwordError = ''
+            if (this.passwordForm.password.length < 8) { this.passwordError = 'Password must be at least 8 characters'; return }
+            if (this.passwordForm.password !== this.passwordForm.password_confirmation) { this.passwordError = 'Passwords do not match'; return }
+
+            this.passwordSaving = true
+            try {
+                await window.__chatpilot_api.patch('/v1/auth/password', this.passwordForm)
+                this.passwordSaved = true
+            } catch (err) {
+                this.passwordError = err.data?.message || err.message || 'Failed to change password'
+            } finally {
+                this.passwordSaving = false
             }
         },
 

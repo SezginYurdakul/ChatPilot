@@ -46,6 +46,13 @@ services:
       LOG_CHANNEL: stderr
       LOG_STACK: stderr
 
+  queue-ai:
+    build: *vite-build
+    restart: unless-stopped
+    environment:
+      LOG_CHANNEL: stderr
+      LOG_STACK: stderr
+
 volumes:
   postgres_data:
     external: true

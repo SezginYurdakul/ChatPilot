@@ -22,3 +22,7 @@ services:
   queue:
     volumes:
       - .:/var/www/html
+
+  queue-ai:
+    volumes:
+      - .:/var/www/html

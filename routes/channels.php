@@ -1,21 +1,28 @@
 <?php
 
+use App\Models\Conversation;
+use App\Models\User;
 use Illuminate\Support\Facades\Broadcast;
 
 /*
 |--------------------------------------------------------------------------
-| Broadcast Channel Authorization
+| Broadcast Channel Authorization (admin panel)
 |--------------------------------------------------------------------------
 |
-| conversation.{id}     — Public channel, accessible by both widget and admin.
-|                         No auth needed since visitor uses token-based access.
-|
-| admin.site.{siteId}   — Public channel for admin notifications.
-|                         Will be converted to private in production.
+| private conversation.{id}   — Messages of one conversation. Visitors are
+|                               authorized by Widget\BroadcastAuthController.
+| private admin.site.{siteId} — Notifications for the admins of a site.
+| public  site.{siteId}       — Admin online/offline status for the widget.
+|                               Never send conversation data here.
 |
 */
 
-// Placeholder for future private channel authorization
-// Broadcast::channel('admin.site.{siteId}', function ($user, $siteId) {
-//     return $user->sites()->where('id', $siteId)->exists();
-// });
+Broadcast::channel('conversation.{conversationId}', function (User $user, string $conversationId) {
+    $siteId = Conversation::whereKey($conversationId)->value('site_id');
+
+    return $siteId !== null && $user->accessibleSiteIds()->contains($siteId);
+});
+
+Broadcast::channel('admin.site.{siteId}', function (User $user, string $siteId) {
+    return $user->accessibleSiteIds()->contains($siteId);
+});

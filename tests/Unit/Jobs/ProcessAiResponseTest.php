@@ -95,13 +95,13 @@ class ProcessAiResponseTest extends TestCase
 
         // Run a real worker over the job and its retries
         for ($i = 0; $i < 5; $i++) {
-            $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+            $this->artisan('queue:work', ['--queue' => 'ai', '--stop-when-empty' => true, '--sleep' => 0]);
             $this->travel(15)->seconds();
         }
 
         $this->assertCount(3, Http::recorded(fn ($request) => str_contains($request->url(), 'openai')));
         $this->assertSame(1, $conversation->messages()->where('sender_type', 'ai')->count());
-        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseMissing('jobs', ['queue' => 'ai']);
     }
 
     public function test_ai_requests_are_limited_per_site(): void
@@ -115,13 +115,13 @@ class ProcessAiResponseTest extends TestCase
         $aiRequests = fn () => count(Http::recorded(fn ($request) => str_contains($request->url(), 'openai')));
         Message::factory()->count(5)->create(['conversation_id' => $conversation->id, 'sender_type' => 'visitor']);
 
-        $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+        $this->artisan('queue:work', ['--queue' => 'ai', '--stop-when-empty' => true, '--sleep' => 0]);
         $this->assertSame(2, $aiRequests());
 
         // Waiting for the limit does not use up attempts: the rest is answered in later minutes
         for ($i = 0; $i < 2; $i++) {
             $this->travel(65)->seconds();
-            $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+            $this->artisan('queue:work', ['--queue' => 'ai', '--stop-when-empty' => true, '--sleep' => 0]);
         }
         $this->assertSame(5, $aiRequests());
         $this->assertDatabaseMissing('messages', ['text' => 'Sorry, I am currently unavailable. An admin will respond shortly.']);

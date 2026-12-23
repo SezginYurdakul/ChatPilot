@@ -28,14 +28,16 @@ docker compose "${COMPOSE_FILES[@]}" cp public/chatpilot-widget.js app:/var/www/
 echo "[4/6] Run database migrations"
 docker compose "${COMPOSE_FILES[@]}" exec -T app php artisan migrate --force
 
-echo "[5/6] Refresh caches (app + queue)"
+echo "[5/6] Refresh caches (app + queues)"
 docker compose "${COMPOSE_FILES[@]}" exec -T app php artisan optimize:clear --except=cache
 docker compose "${COMPOSE_FILES[@]}" exec -T app php artisan config:cache
 docker compose "${COMPOSE_FILES[@]}" exec -T app php artisan route:cache
 docker compose "${COMPOSE_FILES[@]}" exec -T app php artisan view:cache
-docker compose "${COMPOSE_FILES[@]}" exec -T queue php artisan config:clear
-docker compose "${COMPOSE_FILES[@]}" exec -T queue php artisan config:cache
-docker compose "${COMPOSE_FILES[@]}" restart queue
+for worker in queue queue-ai; do
+  docker compose "${COMPOSE_FILES[@]}" exec -T "$worker" php artisan config:clear
+  docker compose "${COMPOSE_FILES[@]}" exec -T "$worker" php artisan config:cache
+done
+docker compose "${COMPOSE_FILES[@]}" restart queue queue-ai
 
 echo "[6/6] Health check"
 curl -fsS "http://localhost:${NGINX_PORT:-8090}/api/health" >/dev/null

@@ -43,7 +43,7 @@ export function conversationsPage() {
                 if (q) url += '?' + q
                 const data = await window.__chatpilot_api.get(url)
                 this.conversations = data.conversations || data.data || []
-                this.bindRealtimeChannels()
+                this.bindRealtimeChannels(data.site_ids)
             } catch (err) {
                 if (!silent) this.error = err.message
             } finally {
@@ -162,15 +162,11 @@ export function conversationsPage() {
             return msg.text || ''
         },
 
-        bindRealtimeChannels() {
+        bindRealtimeChannels(siteIds) {
             if (!window.Echo) return
 
             const nextConversationIds = new Set(this.conversations.map(conv => String(conv.id)))
-            const nextSiteIds = new Set(
-                this.conversations
-                    .map(conv => conv.site_id ? String(conv.site_id) : null)
-                    .filter(Boolean)
-            )
+            const nextSiteIds = new Set(siteIds.map(String))
 
             for (const conversationId of this._boundConversationIds) {
                 if (!nextConversationIds.has(conversationId)) {
@@ -189,8 +185,9 @@ export function conversationsPage() {
             for (const conversationId of nextConversationIds) {
                 if (this._boundConversationIds.has(conversationId)) continue
 
-                window.Echo.channel(`conversation.${conversationId}`)
+                window.Echo.private(`conversation.${conversationId}`)
                     .listen('MessageSent', (event) => this.handleRealtimeMessage(event?.message))
+                    .listen('MessageTranslated', (event) => this.handleTranslation(event))
                     .listen('MessageRead', () => this.handleRealtimeRead(conversationId))
                     .listen('VisitorStatusChanged', (event) => this.handleVisitorStatus(conversationId, event?.visitor_online))
 
@@ -200,7 +197,7 @@ export function conversationsPage() {
             for (const siteId of nextSiteIds) {
                 if (this._boundSiteIds.has(siteId)) continue
 
-                window.Echo.channel(`admin.site.${siteId}`)
+                window.Echo.private(`admin.site.${siteId}`)
                     .listen('NewConversation', () => this.loadConversations(true))
 
                 this._boundSiteIds.add(siteId)
@@ -246,6 +243,13 @@ export function conversationsPage() {
             }
 
             this.$nextTick(() => this.scrollToBottom())
+        },
+
+        handleTranslation(event) {
+            const message = this.messages.find(msg => String(msg.id) === String(event?.message_id))
+            if (message) {
+                message.translations = event.translations
+            }
         },
 
         handleRealtimeRead(conversationId) {
