@@ -4,15 +4,18 @@ namespace App\Events;
 
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
 /**
  * Broadcast when someone starts typing in a conversation.
  * Shows "typing..." indicator to the other party.
+ *
+ * Broadcast immediately, like MessageSent: a queued typing event would run after
+ * the AI job and reach the widget once the reply is already shown.
  */
-class TypingStarted implements ShouldBroadcast
+class TypingStarted implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 

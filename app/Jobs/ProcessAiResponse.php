@@ -47,8 +47,8 @@ class ProcessAiResponse implements ShouldQueue
         $conversation = $this->conversation;
         $site = $conversation->site;
 
-        // Show "AI is typing..." indicator in the widget
-        TypingStarted::dispatch($conversation->id, 'ai');
+        // Show "AI is typing..." indicator in the widget. A failed broadcast must not block the reply.
+        rescue(fn () => TypingStarted::dispatch($conversation->id, 'ai'));
 
         $systemPrompt = $site->ai_system_prompt
             ?? 'You are a helpful customer support assistant. Be concise and friendly.';
