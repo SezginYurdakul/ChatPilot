@@ -261,6 +261,10 @@
                                                     <span class="text-xs px-1.5 py-0.5 rounded-full"
                                                           :class="conv.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'"
                                                           x-text="conv.status || 'active'"></span>
+                                                    <span x-show="conv.rating" x-cloak
+                                                          class="text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap bg-yellow-50 text-yellow-700"
+                                                          title="Visitor satisfaction (5 is best)"
+                                                          x-text="`★ ${conv.rating}/5`"></span>
                                                     <span x-show="conv.unread_count > 0" x-cloak
                                                           class="text-xs bg-blue-500 text-white px-1.5 py-0.5 rounded-full"
                                                           x-text="conv.unread_count"></span>
@@ -297,6 +301,10 @@
                                                           'bg-yellow-100 text-yellow-700': getActiveConversation()?.status === 'archived'
                                                       }"
                                                       x-text="getActiveConversation()?.status || 'active'"></span>
+                                                <span x-show="getActiveConversation()?.rating" x-cloak
+                                                      class="text-xs px-2 py-0.5 rounded-full whitespace-nowrap bg-yellow-50 text-yellow-700"
+                                                      title="Visitor satisfaction (5 is best)"
+                                                      x-text="`★ ${getActiveConversation()?.rating}/5`"></span>
                                                 <button x-show="getActiveConversation()?.status === 'active'"
                                                         @click="updateStatus('closed')"
                                                         class="text-xs px-2 py-1 bg-red-50 text-red-600 rounded hover:bg-red-100 transition-colors">

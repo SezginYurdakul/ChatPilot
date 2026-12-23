@@ -5,6 +5,7 @@ namespace Tests\Unit\Jobs;
 use App\Events\MessageSent;
 use App\Events\TypingStarted;
 use App\Jobs\ProcessAiResponse;
+use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\Ai\AiProviderInterface;
 use App\Services\AiService;
@@ -125,5 +126,32 @@ class ProcessAiResponseTest extends TestCase
         }
         $this->assertSame(5, $aiRequests());
         $this->assertDatabaseMissing('messages', ['text' => 'Sorry, I am currently unavailable. An admin will respond shortly.']);
+    }
+
+    public function test_no_ai_reply_is_added_to_an_ended_conversation(): void
+    {
+        $conversation = $this->createConversation($this->createSite($this->createUser(), [
+            'ai_provider' => 'openai',
+            'ai_api_key' => 'key',
+        ]));
+        Message::factory()->create(['conversation_id' => $conversation->id, 'sender_type' => 'visitor']);
+        $conversation->messages()->where('sender_type', '!=', 'visitor')->delete();
+        $calls = 0;
+
+        // The visitor ends the conversation while the provider is answering
+        Http::fake(function () use ($conversation, &$calls) {
+            $calls++;
+            Conversation::whereKey($conversation->id)->update(['status' => 'closed']);
+
+            return Http::response(['choices' => [['message' => ['content' => 'Too late']]]]);
+        });
+        (new ProcessAiResponse($conversation->fresh()))->handle(app(AiService::class));
+        $this->assertSame(1, $calls);
+
+        // Already ended: the provider is not called, and a failed job stays silent
+        (new ProcessAiResponse($conversation->fresh()))->handle(app(AiService::class));
+        (new ProcessAiResponse($conversation->fresh()))->failed(null);
+        $this->assertSame(1, $calls);
+        $this->assertSame(0, $conversation->messages()->where('sender_type', 'ai')->count());
     }
 }

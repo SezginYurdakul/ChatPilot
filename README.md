@@ -11,6 +11,7 @@ Built with Laravel 12, PostgreSQL, Redis, and Laravel Reverb for WebSocket suppo
 - **Real-time messaging** — WebSocket-powered via Laravel Reverb (typing indicators, instant delivery)
 - **Auto-translation** — Messages translated between admin and visitor languages via Google Translate
 - **Admin presence** — Real-time online/offline status with heartbeat; AI only responds when every admin of the site is offline
+- **Ending and rating** — Visitors can end a conversation and rate it from 1 to 5; admins see the rating in the panel
 - **Admin panel** — Built-in SPA at `/admin` with Alpine.js (dashboard, conversations, sites)
 - **Schema-driven settings** — Add new site settings without code changes
 - **Rate limiting** — Per-site message throttling, per-client conversation limits, and a per-site cap on AI requests
@@ -133,6 +134,8 @@ A site key only works in browsers on the site's own domain. The `domain` field o
 | `POST` | `/v1/conversations/{id}/messages` | Send a visitor message |
 | `POST` | `/v1/conversations/{id}/heartbeat` | Mark visitor online (30s TTL, the widget calls it every 10s) |
 | `POST` | `/v1/conversations/{id}/offline` | Mark visitor offline |
+| `POST` | `/v1/conversations/{id}/end` | End the conversation at the visitor's request |
+| `POST` | `/v1/conversations/{id}/rating` | Rate an ended conversation (`rating`: 1–5, 5 is most satisfied) |
 | `POST` | `/v1/conversations/{id}/broadcasting/auth` | Authorize the private WebSocket channel of this conversation |
 
 **Required headers:**
@@ -301,6 +304,7 @@ Open to the visitor who owns the conversation and to admins of its site.
 | `TypingStarted` | `{sender_type: "ai"\|"admin"\|"visitor"}` | Someone started typing |
 | `MessageRead` | `{read_at: "ISO8601"}` | Admin marks messages as read |
 | `VisitorStatusChanged` | `{visitor_online: bool}` | Visitor goes online/offline |
+| `ConversationUpdated` | `{conversation_id, status, rating}` | Conversation is closed (by an admin or the visitor), reopened, archived or rated |
 
 ### Admin Channel (private): `admin.site.{siteId}`
 
@@ -380,6 +384,7 @@ app/
 │       └── ResetPasswordCommand.php # php artisan chatpilot:reset-password
 ├── Events/                          # WebSocket broadcast events
 │   ├── AdminStatusChanged.php       # Admin online/offline status
+│   ├── ConversationUpdated.php      # Closed, reopened, archived or rated
 │   ├── MessageRead.php
 │   ├── MessageSent.php
 │   ├── MessageTranslated.php        # Translation ready notification

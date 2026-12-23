@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Widget;
 
+use App\Events\ConversationUpdated;
 use App\Events\NewConversation;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
@@ -50,5 +51,50 @@ class ConversationController extends Controller
             'id' => $conversation->id,
             'visitor_token' => $conversation->visitor_token,
         ], 201);
+    }
+
+    /**
+     * End the conversation at the visitor's request.
+     *
+     * POST /api/v1/conversations/{conversation}/end
+     * Header: X-Visitor-Token
+     */
+    public function end(Request $request): JsonResponse
+    {
+        $conversation = $request->attributes->get('conversation');
+
+        $conversation->changeStatus('closed', 'The visitor ended the conversation.');
+
+        return response()->json([
+            'conversation_status' => $conversation->status,
+        ]);
+    }
+
+    /**
+     * Store how satisfied the visitor was, from 1 (lowest) to 5 (highest).
+     *
+     * POST /api/v1/conversations/{conversation}/rating
+     * Header: X-Visitor-Token
+     */
+    public function rate(Request $request): JsonResponse
+    {
+        $conversation = $request->attributes->get('conversation');
+
+        $request->validate([
+            'rating' => 'required|integer|between:1,5',
+        ]);
+
+        if ($conversation->status !== 'closed') {
+            return response()->json([
+                'message' => 'Only ended conversations can be rated.',
+            ], 422);
+        }
+
+        $conversation->update(['rating' => $request->integer('rating')]);
+        rescue(fn () => ConversationUpdated::dispatch($conversation));
+
+        return response()->json([
+            'rating' => $conversation->rating,
+        ]);
     }
 }

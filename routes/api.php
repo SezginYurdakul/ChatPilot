@@ -31,6 +31,8 @@ Route::prefix('v1')->middleware(ValidateSiteKey::class)->group(function () {
             Route::post('heartbeat', [Widget\PresenceController::class, 'heartbeat']);
             Route::post('offline', [Widget\PresenceController::class, 'offline']);
             Route::post('broadcasting/auth', [Widget\BroadcastAuthController::class, 'store']);
+            Route::post('end', [Widget\ConversationController::class, 'end']);
+            Route::post('rating', [Widget\ConversationController::class, 'rate']);
         });
 });
 

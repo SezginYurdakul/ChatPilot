@@ -71,6 +71,10 @@ class ProcessAiResponse implements ShouldQueue
             return;
         }
 
+        if ($conversation->status === 'closed') {
+            return;
+        }
+
         // Show "AI is typing..." indicator in the widget. A failed broadcast must not block the reply.
         rescue(fn () => TypingStarted::dispatch($conversation->id, 'ai'));
 
@@ -103,17 +107,20 @@ class ProcessAiResponse implements ShouldQueue
             $provider = $aiService->resolve($site);
             $result = $provider->chat($lastMessage->text, $history, $systemPrompt);
 
-            // Save the AI response as a message in the conversation
-            $aiMessage = $conversation->messages()->create([
-                'sender_type' => 'ai',
-                'text' => $result['text'],
-                'created_at' => now(),
-            ]);
+            // The conversation may have ended while the provider was answering
+            if ($conversation->refresh()->status !== 'closed') {
+                // Save the AI response as a message in the conversation
+                $aiMessage = $conversation->messages()->create([
+                    'sender_type' => 'ai',
+                    'text' => $result['text'],
+                    'created_at' => now(),
+                ]);
 
-            $conversation->update(['last_message_at' => now()]);
+                $conversation->update(['last_message_at' => now()]);
 
-            // Broadcast the AI message to the widget in real-time
-            rescue(fn () => MessageSent::dispatch($aiMessage));
+                // Broadcast the AI message to the widget in real-time
+                rescue(fn () => MessageSent::dispatch($aiMessage));
+            }
         } catch (Throwable $e) {
             // Let transient provider issues retry (429/5xx) instead of immediate fallback.
             if ($e instanceof RequestException) {
@@ -178,6 +185,10 @@ class ProcessAiResponse implements ShouldQueue
      */
     private function sendFallbackMessage(): void
     {
+        if ($this->conversation->refresh()->status === 'closed') {
+            return;
+        }
+
         $message = $this->conversation->messages()->create([
             'sender_type' => 'ai',
             'text' => 'Sorry, I am currently unavailable. An admin will respond shortly.',

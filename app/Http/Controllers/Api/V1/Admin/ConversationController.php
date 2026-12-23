@@ -114,27 +114,13 @@ class ConversationController extends Controller
             'status' => 'required|in:active,closed,archived',
         ]);
 
-        $newStatus = $request->input('status');
-        $oldStatus = $conversation->status;
+        $status = $request->input('status');
 
-        $conversation->update([
-            'status' => $newStatus,
-        ]);
-
-        // Send a system message when conversation is closed or reopened
-        if ($oldStatus !== $newStatus && in_array($newStatus, ['closed', 'active'])) {
-            $text = $newStatus === 'closed'
-                ? 'This conversation has been closed.'
-                : 'This conversation has been reopened.';
-
-            $message = $conversation->messages()->create([
-                'sender_type' => 'system',
-                'text' => $text,
-                'created_at' => now(),
-            ]);
-
-            MessageSent::dispatch($message);
-        }
+        $conversation->changeStatus($status, match ($status) {
+            'closed' => 'This conversation has been closed.',
+            'active' => 'This conversation has been reopened.',
+            default => null,
+        });
 
         return response()->json([
             'conversation' => $conversation,

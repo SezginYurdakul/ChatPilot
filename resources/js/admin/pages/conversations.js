@@ -189,6 +189,7 @@ export function conversationsPage() {
                     .listen('MessageSent', (event) => this.handleRealtimeMessage(event?.message))
                     .listen('MessageTranslated', (event) => this.handleTranslation(event))
                     .listen('MessageRead', () => this.handleRealtimeRead(conversationId))
+                    .listen('ConversationUpdated', (event) => this.handleConversationUpdate(conversationId, event))
                     .listen('VisitorStatusChanged', (event) => this.handleVisitorStatus(conversationId, event?.visitor_online))
 
                 this._boundConversationIds.add(conversationId)
@@ -266,6 +267,14 @@ export function conversationsPage() {
                 if (message.sender_type !== 'visitor') return message
                 return { ...message, read_at: readAt }
             })
+        },
+
+        handleConversationUpdate(conversationId, event) {
+            const conversation = this.conversations.find(conv => String(conv.id) === String(conversationId))
+            if (conversation) {
+                conversation.status = event.status
+                conversation.rating = event.rating
+            }
         },
 
         handleVisitorStatus(conversationId, online) {
