@@ -7,6 +7,7 @@ use App\Models\AiLog;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Support\OperationalMetrics;
+use App\Support\RatingStats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -68,6 +69,7 @@ class StatsController extends Controller
             : 0.0;
 
         return response()->json([
+            'period' => "{$days}d",
             'total_conversations' => $totalConversations,
             'total_messages' => $totalMessages,
             'ai_messages_count' => $aiMessagesCount,
@@ -80,6 +82,7 @@ class StatsController extends Controller
             'server_error_rate_percent' => $serverErrorRate,
             'job_failures_count' => $queueFailed,
             'job_failure_rate_percent' => $jobFailureRate,
+            'ratings' => RatingStats::for($siteIds, $days),
         ]);
     }
 }

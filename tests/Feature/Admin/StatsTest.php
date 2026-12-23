@@ -99,4 +99,75 @@ class StatsTest extends TestCase
 
         $response->assertStatus(403);
     }
+
+    public function test_rating_stats(): void
+    {
+        $this->travelTo('2026-06-15 12:00:00');
+        [$user, $token] = $this->createAuthenticatedSuperAdmin();
+        $shop = $this->createSite($user, ['name' => 'Shop']);
+        $blog = $this->createSite($user, ['name' => 'Blog']);
+        $rate = fn ($site, $name, $rating, $daysAgo, $status = 'closed') => $this->createConversation($site, [
+            'visitor_name' => $name, 'rating' => $rating, 'status' => $status, 'created_at' => now()->subDays($daysAgo),
+        ]);
+
+        $rate($shop, 'Ada', 5, 3);
+        $rate($shop, ' ada ', 2, 1, 'archived');
+        $rate($blog, 'Ada', 4, 2);
+        $rate($shop, null, 5, 1, 'active'); // rated, then reopened by an admin
+        $rate($shop, 'Bob', null, 1);
+        $rate($shop, 'Bob', null, 1, 'active');
+        $rate($shop, 'Eve', 3, 10); // previous period
+        $rate($shop, 'Eve', 1, 20); // before that
+
+        $ratings = $this->getJson('/api/v1/admin/stats?period=7d', $this->authHeaders($token))->assertOk()->json('ratings');
+
+        $this->assertSame(4, $ratings['count']);
+        $this->assertEquals(4, $ratings['average']);
+        $this->assertEquals(3, $ratings['previous_average']);
+        $this->assertSame(75, $ratings['satisfied_percent']);
+        $this->assertSame(5, $ratings['ended_conversations']);
+        $this->assertSame(80, $ratings['response_rate_percent']);
+        $this->assertSame([5 => 2, 4 => 1, 3 => 0, 2 => 1, 1 => 0], array_column($ratings['distribution'], 'count', 'rating'));
+
+        $this->assertCount(8, $ratings['trend']);
+        $trend = array_column($ratings['trend'], null, 'from');
+        $this->assertEquals(['from' => '2026-06-14', 'to' => '2026-06-14', 'count' => 2, 'average' => 3.5], $trend['2026-06-14']);
+        $this->assertNull($trend['2026-06-15']['average']);
+
+        $visitors = collect($ratings['visitors']);
+        $this->assertCount(3, $visitors);
+        $ada = $visitors->where('site', 'Shop')->firstWhere('count', 2);
+        $this->assertEquals([3.5, 2, '2026-06-14T12:00:00+00:00'], [$ada['average'], $ada['lowest'], $ada['last_chat_at']]);
+        $this->assertSame('Ada', $visitors->firstWhere('site', 'Blog')['name']);
+        $this->assertNull($visitors->where('site', 'Shop')->firstWhere('count', 1)['name']);
+    }
+
+    public function test_rating_trend_is_weekly_for_90_days_and_covers_every_rating(): void
+    {
+        $this->travelTo('2026-06-15 12:00:00');
+        [$user, $token] = $this->createAuthenticatedSuperAdmin();
+        $site = $this->createSite($user);
+        foreach ([0, 6, 7, 45, 89] as $daysAgo) {
+            $this->createConversation($site, ['rating' => 4, 'status' => 'closed', 'created_at' => now()->subDays($daysAgo)]);
+        }
+
+        $ratings = $this->getJson('/api/v1/admin/stats?period=90d', $this->authHeaders($token))->assertOk()->json('ratings');
+
+        $this->assertCount(13, $ratings['trend']);
+        $this->assertSame(5, array_sum(array_column($ratings['trend'], 'count')));
+        $this->assertSame('2026-06-15', $ratings['trend'][12]['to']);
+    }
+
+    public function test_rating_stats_without_ratings(): void
+    {
+        [, $token] = $this->createAuthenticatedSuperAdmin();
+
+        $this->getJson('/api/v1/admin/stats', $this->authHeaders($token))
+            ->assertOk()
+            ->assertJsonPath('ratings.count', 0)
+            ->assertJsonPath('ratings.average', null)
+            ->assertJsonPath('ratings.previous_average', null)
+            ->assertJsonPath('ratings.response_rate_percent', 0)
+            ->assertJsonPath('ratings.visitors', []);
+    }
 }

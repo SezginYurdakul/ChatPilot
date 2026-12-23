@@ -131,7 +131,7 @@
             <div x-show="sidebarOpen" @click="sidebarOpen = false" class="fixed inset-0 bg-black/50 z-30 md:hidden" x-cloak></div>
 
             {{-- Main content --}}
-            <div class="flex-1 md:ml-64">
+            <div class="flex-1 min-w-0 md:ml-64">
                 {{-- Mobile top bar --}}
                 <div class="md:hidden flex items-center justify-between p-4 bg-white border-b border-gray-200">
                     <button @click="sidebarOpen = !sidebarOpen" class="p-1">
@@ -156,9 +156,9 @@
                                 </div>
                             </div>
                             <div x-show="error" x-cloak class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg" x-text="error"></div>
-                            <div x-show="loading" class="text-center py-12 text-gray-500">Loading statistics...</div>
-                            <template x-if="stats && !loading">
-                                <div>
+                            <div x-show="loading && !stats" class="text-center py-12 text-gray-500">Loading statistics...</div>
+                            <template x-if="stats">
+                                <div class="transition-opacity" :class="loading && 'opacity-50'">
                                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
                                         <div class="bg-white rounded-xl border border-gray-200 p-5">
                                             <p class="text-sm text-gray-500 mb-1">Total Conversations</p>
@@ -187,17 +187,160 @@
                                     </div>
                                     <div class="bg-white rounded-xl border border-gray-200 p-5">
                                         <h3 class="text-sm font-medium text-gray-700 mb-4">Daily Conversations</h3>
-                                        <div class="flex items-end gap-1 h-40" x-show="stats.daily_conversations?.length">
+                                        <div class="flex items-end h-40" :class="stats.daily_conversations.length > 31 ? 'gap-0.5' : 'gap-1'" x-show="stats.daily_conversations?.length">
                                             <template x-for="(day, i) in stats.daily_conversations" :key="i">
-                                                <div class="flex-1 flex flex-col items-center gap-1">
-                                                    <span class="text-xs text-gray-500" x-text="day.count"></span>
+                                                <div class="flex-1 min-w-0 flex flex-col items-center gap-1" :title="`${day.date}: ${day.count}`">
+                                                    <span class="text-xs text-gray-500" x-text="stats.daily_conversations.length > 31 ? '' : day.count"></span>
                                                     <div class="w-full bg-blue-500 rounded-t-sm" :style="'height:' + barHeight(day.count)"></div>
-                                                    <span class="text-xs text-gray-400 truncate w-full text-center" x-text="day.date?.slice(5) || ''"></span>
+                                                    <span class="h-4 text-xs text-gray-500 whitespace-nowrap" x-text="showsTick(i, stats.daily_conversations.length) ? day.date.slice(5) : ''"></span>
                                                 </div>
                                             </template>
                                         </div>
                                         <p x-show="!stats.daily_conversations?.length" class="text-gray-400 text-sm text-center py-8">No data for this period</p>
                                     </div>
+
+                                    {{-- Visitor satisfaction --}}
+                                    <h3 class="text-lg font-bold mt-8 mb-1">Visitor Satisfaction</h3>
+                                    <p class="text-sm text-gray-500 mb-4">Ratings from 1 (not satisfied) to 5 (very satisfied), counted on the day the chat started</p>
+
+                                    <div x-show="!stats.ratings.count" class="bg-white rounded-xl border border-gray-200 p-5">
+                                        <p class="text-gray-500 text-sm text-center py-8">No ratings in this period yet</p>
+                                    </div>
+
+                                    <template x-if="stats.ratings.count">
+                                        <div data-ratings>
+                                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                                                <div class="bg-white rounded-xl border border-gray-200 p-5">
+                                                    <p class="text-sm text-gray-500 mb-1">Average rating</p>
+                                                    <p class="text-3xl font-bold"><span x-text="stats.ratings.average.toFixed(1)"></span> <span class="text-base font-normal text-gray-500">out of 5</span></p>
+                                                    <p class="text-sm mt-1" :class="ratingChange().tone" x-text="ratingChange().text"></p>
+                                                </div>
+                                                <div class="bg-white rounded-xl border border-gray-200 p-5">
+                                                    <p class="text-sm text-gray-500 mb-1">Satisfied</p>
+                                                    <p class="text-3xl font-bold" x-text="stats.ratings.satisfied_percent + '%'"></p>
+                                                    <p class="text-sm text-gray-500 mt-1">of the ratings are a 4 or 5</p>
+                                                </div>
+                                                <div class="bg-white rounded-xl border border-gray-200 p-5">
+                                                    <p class="text-sm text-gray-500 mb-1">Ratings received</p>
+                                                    <p class="text-3xl font-bold" x-text="stats.ratings.count"></p>
+                                                    <p class="text-sm text-gray-500 mt-1" x-text="`${stats.ratings.response_rate_percent}% of ${plural(stats.ratings.ended_conversations, 'ended chat')}`"></p>
+                                                </div>
+                                            </div>
+
+                                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+                                                <div class="bg-white rounded-xl border border-gray-200 p-5">
+                                                    <h4 class="text-sm font-medium text-gray-700 mb-4">Ratings by score</h4>
+                                                    <ul class="space-y-1">
+                                                        <template x-for="score in stats.ratings.distribution" :key="score.rating">
+                                                            <li class="group flex items-center gap-3 py-1.5 text-sm">
+                                                                <span class="w-8 shrink-0 text-gray-600 tabular-nums" x-text="`${score.rating} ★`"></span>
+                                                                <div class="flex-1 border-l border-gray-300">
+                                                                    {{-- The bar leaves room for its own figures at full length --}}
+                                                                    <div class="flex items-center w-full pr-24">
+                                                                        <div class="h-5 shrink-0 bg-blue-500 group-hover:bg-blue-600 rounded-r" :style="'width:' + distributionWidth(score.count)"></div>
+                                                                        <span class="ml-2 whitespace-nowrap font-medium text-gray-900" x-text="score.count"></span>
+                                                                        <span class="ml-1.5 whitespace-nowrap text-gray-500" x-text="`(${score.percent}%)`"></span>
+                                                                    </div>
+                                                                </div>
+                                                            </li>
+                                                        </template>
+                                                    </ul>
+                                                </div>
+
+                                                <div class="bg-white rounded-xl border border-gray-200 p-5">
+                                                    <h4 class="text-sm font-medium text-gray-700 mb-4" x-text="stats.period === '90d' ? 'Average rating per week' : 'Average rating per day'"></h4>
+                                                    <div class="relative h-40 ml-5" @mouseleave="trendActive = null">
+                                                        <template x-for="score in [5, 4, 3, 2, 1]" :key="score">
+                                                            <div class="absolute inset-x-0 border-t" :class="score === 1 ? 'border-gray-300' : 'border-gray-200'" :style="`top:${trendY(score)}%`">
+                                                                <span class="absolute -left-5 -top-2 text-xs text-gray-500 tabular-nums" x-text="score"></span>
+                                                            </div>
+                                                        </template>
+                                                        <svg class="absolute inset-0 w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                                                            <polyline :points="trendLine()" fill="none" class="stroke-blue-500" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                                                        </svg>
+                                                        <template x-for="(step, i) in stats.ratings.trend" :key="step.from">
+                                                            <div class="absolute inset-y-0" :style="`left:${(i / stats.ratings.trend.length) * 100}%;width:${100 / stats.ratings.trend.length}%`"
+                                                                 @mouseenter="trendActive = step.count ? i : null">
+                                                                <span x-show="trendActive === i" class="absolute inset-y-0 left-1/2 border-l border-gray-400"></span>
+                                                                <template x-if="step.count">
+                                                                    <button type="button" class="absolute left-1/2 w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-500 ring-2 ring-white focus:outline-2 focus:outline-offset-2 focus:outline-blue-700"
+                                                                            :style="`top:${trendY(step.average)}%`"
+                                                                            :aria-label="`${trendLabel(step)}: ${step.average.toFixed(1)} out of 5, ${plural(step.count, 'rating')}`"
+                                                                            @focus="trendActive = i" @blur="trendActive = null"></button>
+                                                                </template>
+                                                            </div>
+                                                        </template>
+                                                        <template x-if="trendActive !== null">
+                                                            <div class="absolute z-10 pointer-events-none bg-white border border-gray-200 rounded-lg shadow-lg px-3 py-2 text-xs whitespace-nowrap -top-2"
+                                                                 :class="trendX(trendActive) > 50 ? '-translate-x-full -ml-3' : 'ml-3'"
+                                                                 :style="`left:${trendX(trendActive)}%`">
+                                                                <p class="text-sm font-bold text-gray-900" x-text="`${stats.ratings.trend[trendActive].average.toFixed(1)} out of 5`"></p>
+                                                                <p class="text-gray-500" x-text="`${trendLabel(stats.ratings.trend[trendActive])} · ${plural(stats.ratings.trend[trendActive].count, 'rating')}`"></p>
+                                                            </div>
+                                                        </template>
+                                                    </div>
+                                                    <div class="relative h-4 ml-5 mt-3">
+                                                        <template x-for="tick in trendTicks()" :key="tick.text">
+                                                            <span class="absolute -translate-x-1/2 text-xs text-gray-500 whitespace-nowrap" :style="`left:${tick.x}%`" x-text="tick.text"></span>
+                                                        </template>
+                                                    </div>
+                                                    <details class="mt-3 text-sm">
+                                                        <summary class="cursor-pointer text-gray-500 hover:text-gray-700">Show as table</summary>
+                                                        <table class="w-full mt-2">
+                                                            <thead><tr class="text-left text-gray-500"><th class="py-1 font-medium" x-text="stats.period === '90d' ? 'Week' : 'Day'"></th><th class="py-1 font-medium text-right">Average</th><th class="py-1 font-medium text-right">Ratings</th></tr></thead>
+                                                            <tbody>
+                                                                <template x-for="step in stats.ratings.trend.filter(s => s.count)" :key="step.from">
+                                                                    <tr class="border-t border-gray-100 tabular-nums"><td class="py-1" x-text="trendLabel(step)"></td><td class="py-1 text-right" x-text="step.average.toFixed(1)"></td><td class="py-1 text-right" x-text="step.count"></td></tr>
+                                                                </template>
+                                                            </tbody>
+                                                        </table>
+                                                    </details>
+                                                </div>
+                                            </div>
+
+                                            <div class="bg-white rounded-xl border border-gray-200">
+                                                <div class="p-5 pb-3">
+                                                    <h4 class="text-sm font-medium text-gray-700">Ratings by visitor</h4>
+                                                    <p class="text-xs text-gray-500 mt-1">Grouped by the name typed in the chat, so two people with the same name on one site share a row<span x-show="stats.ratings.visitors.length === 100">. Showing the 100 latest visitors</span></p>
+                                                </div>
+                                                <div class="overflow-auto max-h-96">
+                                                    <table class="w-full text-sm">
+                                                        <thead class="sticky top-0 bg-gray-50">
+                                                            <tr class="text-left text-gray-600">
+                                                                <th class="px-5 py-2 font-medium">Visitor</th>
+                                                                <th class="px-5 py-2 font-medium">Site</th>
+                                                                <template x-for="column in [['average', 'Average'], ['lowest', 'Lowest'], ['count', 'Ratings'], ['last_chat_at', 'Last chat']]" :key="column[0]">
+                                                                    <th class="px-5 py-2 font-medium" :aria-sort="visitorSort.key === column[0] ? (visitorSort.desc ? 'descending' : 'ascending') : 'none'">
+                                                                        <button type="button" class="font-medium whitespace-nowrap hover:text-gray-900" @click="sortVisitors(column[0])">
+                                                                            <span x-text="column[1]"></span>
+                                                                            <span class="inline-block w-3" x-text="visitorSort.key === column[0] ? (visitorSort.desc ? '↓' : '↑') : ''"></span>
+                                                                        </button>
+                                                                    </th>
+                                                                </template>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            <template x-for="(visitor, i) in sortedVisitors()" :key="i">
+                                                                <tr class="border-t border-gray-100 hover:bg-gray-50">
+                                                                    <td class="px-5 py-2.5 font-medium text-gray-900 max-w-48 truncate" :title="visitor.name || ''" x-text="visitor.name || 'No name'"></td>
+                                                                    <td class="px-5 py-2.5 text-gray-600 max-w-40 truncate" x-text="visitor.site"></td>
+                                                                    <td class="px-5 py-2.5">
+                                                                        <div class="flex items-center gap-3">
+                                                                            <span class="w-6 tabular-nums font-medium" x-text="visitor.average.toFixed(1)"></span>
+                                                                            <div class="w-24 h-2 rounded-full bg-blue-100"><div class="h-2 rounded-full bg-blue-500" :style="`width:${visitor.average * 20}%`"></div></div>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td class="px-5 py-2.5 tabular-nums" x-text="visitor.lowest"></td>
+                                                                    <td class="px-5 py-2.5 tabular-nums" x-text="visitor.count"></td>
+                                                                    <td class="px-5 py-2.5 text-gray-600 whitespace-nowrap" x-text="new Date(visitor.last_chat_at).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })"></td>
+                                                                </tr>
+                                                            </template>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
                                 </div>
                             </template>
                         </div>

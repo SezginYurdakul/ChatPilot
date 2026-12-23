@@ -202,7 +202,7 @@ Super admin only.
 |--------|----------|-------------|
 | `GET` | `/v1/admin/stats?period=7d` | Dashboard statistics (`7d`, `30d`, `90d`) |
 
-**Stats response includes:** total conversations, total messages, AI message count, average AI response time, conversations-by-day chart data, 5xx error rate, and queue job failure rate.
+**Stats response includes:** total conversations, total messages, AI message count, average AI response time, conversations-by-day chart data, 5xx error rate, queue job failure rate, and `ratings`: average with the previous period, distribution, trend (per day, per week for `90d`), share of ended chats that were rated, and ratings per visitor. Visitors have no account, so they are grouped by the name they typed, per site.
 
 ## AI Providers
 
@@ -518,7 +518,7 @@ ChatPilot includes a built-in admin panel at `/admin`, built with Alpine.js and 
 
 **Pages:**
 - **Login** — Email/password authentication
-- **Dashboard** — Conversation stats, message counts, AI usage (7d/30d/90d)
+- **Dashboard** — Conversation stats, message counts, AI usage, visitor satisfaction (7d/30d/90d)
 - **Conversations** — Real-time messaging with visitors, translation support, search & filters
 - **Sites** — Site CRUD, AI provider config, widget settings, API key management, embed snippet
 
