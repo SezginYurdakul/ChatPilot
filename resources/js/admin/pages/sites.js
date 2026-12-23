@@ -14,6 +14,33 @@ export const SUPPORTED_LANGUAGES = [
     { code: 'hi', name: 'हिन्दी' },
 ]
 
+// Form values of a site; without a site, the defaults for a new one
+function siteForm(site = null) {
+    const settings = site?.settings
+
+    return {
+        name: site?.name || '',
+        domain: site?.domain || '',
+        ai_provider: site?.ai_provider || 'none',
+        ai_api_key: '',
+        ai_system_prompt: site?.ai_system_prompt || '',
+        is_active: site?.is_active !== false,
+        settings: {
+            language: settings?.language || 'en',
+            ai: { respond_when_offline: settings?.ai?.respond_when_offline !== false },
+            widget: {
+                theme: settings?.widget?.theme || 'light',
+                position: settings?.widget?.position || 'bottom-right',
+                greeting: settings?.widget?.greeting || 'Hi! How can we help you?',
+            },
+            rate_limit: {
+                cooldown_seconds: settings?.rate_limit?.cooldown_seconds || 3,
+                max_messages_per_hour: settings?.rate_limit?.max_messages_per_hour || 50,
+            },
+        },
+    }
+}
+
 export function sitesPage() {
     return {
         sites: [],
@@ -22,7 +49,7 @@ export function sitesPage() {
         editing: false,
         editingSite: null,
         activeTab: 'general',
-        form: {},
+        form: siteForm(), // the hidden form is bound to these fields from the start
         formError: '',
         formSuccess: '',
         saving: false,
@@ -48,53 +75,16 @@ export function sitesPage() {
         },
 
         openCreate() {
-            this.editingSite = null
-            this.form = {
-                name: '',
-                domain: '',
-                ai_provider: 'none',
-                ai_api_key: '',
-                ai_system_prompt: '',
-                is_active: true,
-                settings: {
-                    language: 'en',
-                    ai: { respond_when_offline: true },
-                    widget: { theme: 'light', position: 'bottom-right', greeting: 'Hi! How can we help you?' },
-                    rate_limit: { cooldown_seconds: 3, max_messages_per_hour: 50 },
-                }
-            }
-            this.activeTab = 'general'
-            this.formError = ''
-            this.formSuccess = ''
-            this.newApiKey = ''
-            this.showApiKeyConfirm = false
-            this.showAiKey = false
-            this.editing = true
+            this.openForm(null)
         },
 
         openEdit(site) {
+            this.openForm(site)
+        },
+
+        openForm(site) {
             this.editingSite = site
-            this.form = {
-                name: site.name || '',
-                domain: site.domain || '',
-                ai_provider: site.ai_provider || 'none',
-                ai_api_key: '',
-                ai_system_prompt: site.ai_system_prompt || '',
-                is_active: site.is_active !== false,
-                settings: {
-                    language: site.settings?.language || 'en',
-                    ai: { respond_when_offline: site.settings?.ai?.respond_when_offline !== false },
-                    widget: {
-                        theme: site.settings?.widget?.theme || 'light',
-                        position: site.settings?.widget?.position || 'bottom-right',
-                        greeting: site.settings?.widget?.greeting || 'Hi! How can we help you?',
-                    },
-                    rate_limit: {
-                        cooldown_seconds: site.settings?.rate_limit?.cooldown_seconds || 3,
-                        max_messages_per_hour: site.settings?.rate_limit?.max_messages_per_hour || 50,
-                    },
-                }
-            }
+            this.form = siteForm(site)
             this.activeTab = 'general'
             this.formError = ''
             this.formSuccess = ''
