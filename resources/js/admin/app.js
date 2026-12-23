@@ -68,6 +68,13 @@ Alpine.data('app', () => ({
             window.location.hash = '#login'
             return
         }
+        // The role decides which pages are allowed, so keep the address until loadUser() routes again
+        if (!this.user && this.token) {
+            this.page = ''
+            this.syncStore()
+            return
+        }
+
         if (this.token && hash === 'login') {
             window.location.hash = `#${this.defaultPage()}`
             return
