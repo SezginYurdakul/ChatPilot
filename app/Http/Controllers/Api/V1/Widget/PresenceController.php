@@ -14,8 +14,13 @@ class PresenceController extends Controller
     {
         $conversation = $request->attributes->get('conversation');
 
+        $wasOnline = VisitorPresence::isOnline($conversation->id);
         VisitorPresence::heartbeat($conversation->id);
-        VisitorStatusChanged::dispatch($conversation->id, true);
+
+        // Heartbeats repeat every few seconds; only broadcast the change.
+        if (! $wasOnline) {
+            VisitorStatusChanged::dispatch($conversation->id, true);
+        }
 
         return response()->json([
             'online' => true,
@@ -26,8 +31,12 @@ class PresenceController extends Controller
     {
         $conversation = $request->attributes->get('conversation');
 
+        $wasOnline = VisitorPresence::isOnline($conversation->id);
         VisitorPresence::markOffline($conversation->id);
-        VisitorStatusChanged::dispatch($conversation->id, false);
+
+        if ($wasOnline) {
+            VisitorStatusChanged::dispatch($conversation->id, false);
+        }
 
         return response()->json([
             'online' => false,

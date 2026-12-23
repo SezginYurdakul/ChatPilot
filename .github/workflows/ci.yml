@@ -9,7 +9,7 @@ on:
 
 jobs:
   tests:
-    name: Laravel Tests (PHP 8.2)
+    name: Laravel Tests (PHP 8.5)
     runs-on: ubuntu-latest
 
     steps:
@@ -19,7 +19,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          php-version: "8.5"
           coverage: none
           tools: composer:v2
           extensions: mbstring, pdo_sqlite, sqlite3

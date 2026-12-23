@@ -194,7 +194,7 @@ class SiteTest extends TestCase
 
         $response->assertOk()
             ->assertJsonStructure(['version', 'schema'])
-            ->assertJsonPath('version', '1.0.0');
+            ->assertJsonPath('version', '1.1.0');
     }
 
     public function test_super_admin_can_list_all_sites(): void
@@ -223,5 +223,36 @@ class SiteTest extends TestCase
         $response = $this->getJson('/api/v1/admin/sites', $this->authHeaders($token));
 
         $response->assertStatus(403);
+    }
+
+    public function test_site_language_is_saved(): void
+    {
+        [$user, $token] = $this->createAuthenticatedSuperAdmin();
+        $site = $this->createSite($user, ['settings' => null]);
+
+        $this->patchJson("/api/v1/admin/sites/{$site->id}", [
+            'settings' => ['language' => 'tr', 'widget' => ['theme' => 'dark']],
+        ], $this->authHeaders($token))->assertOk();
+
+        $this->assertSame('tr', $site->fresh()->settings['language']);
+        $this->assertSame('dark', $site->fresh()->settings['widget']['theme']);
+
+        $this->patchJson("/api/v1/admin/sites/{$site->id}", [
+            'settings' => ['language' => 'xx'],
+        ], $this->authHeaders($token))->assertStatus(422);
+    }
+
+    public function test_only_registered_ai_providers_are_accepted(): void
+    {
+        [$user, $token] = $this->createAuthenticatedSuperAdmin();
+        $site = $this->createSite($user);
+
+        foreach (['none', 'gemini', 'openai', 'claude'] as $provider) {
+            $this->patchJson("/api/v1/admin/sites/{$site->id}", ['ai_provider' => $provider], $this->authHeaders($token))
+                ->assertOk();
+        }
+
+        $this->patchJson("/api/v1/admin/sites/{$site->id}", ['ai_provider' => 'unknown'], $this->authHeaders($token))
+            ->assertStatus(422);
     }
 }

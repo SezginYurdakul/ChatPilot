@@ -17,6 +17,11 @@ class DatabaseSeeder extends Seeder
     {
         // User::factory(10)->create();
 
+        // Seeding runs on every dev deploy, so keep it repeatable.
+        if (User::where('email', 'admin@chatpilot.com')->exists()) {
+            return;
+        }
+
         User::factory()->create([
             'name' => 'Admin',
             'email' => 'admin@chatpilot.com',

@@ -37,8 +37,12 @@ config/chatpilot.php          ← Single source of truth (schema + defaults)
 The schema lives in `config/chatpilot.php` under the `settings_schema` key. Each entry represents a **group** of related settings:
 
 ```php
-'settings_schema_version' => '1.0.0',
+'settings_schema_version' => '1.1.0',
 'settings_schema' => [
+    // Top-level setting: has a 'type', stored as settings.setting_name
+    'setting_name' => ['label' => '...', 'type' => 'select', 'default' => 'a', 'options' => ['a', 'b']],
+
+    // Group: has 'fields', stored as settings.group_name.field_name
     'group_name' => [
         'label' => 'Human-readable group title',
         'fields' => [
@@ -65,7 +69,9 @@ The schema lives in `config/chatpilot.php` under the `settings_schema` key. Each
 | `boolean` | `boolean` | `<input type="checkbox">` | — |
 | `select` | `in:opt1,opt2,...` | `<select>` | `options` (array) |
 
-### Current Schema Groups
+### Current Schema
+
+**Admin language** (`language`, top-level) — Language that visitor messages are translated to (default: `en`)
 
 **Rate Limiting** (`rate_limit`)
 - `cooldown_seconds` — Minimum seconds between messages (1–60, default: 3)

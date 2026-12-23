@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Jobs\ProcessAiResponse;
 use App\Models\Message;
 use App\Observers\MessageObserver;
 use App\Services\AlertingService;
@@ -39,6 +40,22 @@ class AppServiceProvider extends ServiceProvider
             $key = ($email !== '' ? $email : 'guest').'|'.$request->ip();
 
             return Limit::perMinute(5)->by($key);
+        });
+
+        // Stop one client from opening conversations in bulk to get around per-visitor limits.
+        RateLimiter::for('widget-conversations', function (Request $request) {
+            $key = $request->attributes->get('site')?->id.'|'.$request->ip();
+
+            return [
+                Limit::perMinute((int) config('chatpilot.rate_limit.conversations_per_minute'))->by("minute:{$key}"),
+                Limit::perHour((int) config('chatpilot.rate_limit.conversations_per_hour'))->by("hour:{$key}"),
+            ];
+        });
+
+        // Cap AI provider calls per site. Used by the ProcessAiResponse job middleware.
+        RateLimiter::for('ai-response', function (ProcessAiResponse $job) {
+            return Limit::perMinute((int) config('chatpilot.ai.max_requests_per_minute'))
+                ->by($job->conversation->site_id);
         });
 
         Queue::after(function (JobProcessed $event): void {

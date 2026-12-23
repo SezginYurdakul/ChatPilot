@@ -89,4 +89,11 @@ class SettingsValidatorTest extends TestCase
 
         $this->assertArrayNotHasKey('widget', $filtered);
     }
+
+    public function test_top_level_setting_is_validated_and_kept(): void
+    {
+        $this->assertStringContainsString('in:en,nl', SettingsValidator::rules()['settings.language']);
+        $this->assertSame(['language' => 'tr'], SettingsValidator::filterUnknownKeys(['language' => 'tr']));
+        $this->assertSame([], SettingsValidator::filterUnknownKeys(['language' => ['tr']]));
+    }
 }

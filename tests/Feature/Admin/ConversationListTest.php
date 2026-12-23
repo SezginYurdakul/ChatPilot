@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\Message;
 use Tests\TestCase;
 
 class ConversationListTest extends TestCase
@@ -85,5 +86,21 @@ class ConversationListTest extends TestCase
 
         $response->assertOk()
             ->assertJsonCount(1, 'data');
+    }
+
+    public function test_list_includes_last_message_and_unread_count_but_no_visitor_token(): void
+    {
+        [$user, $token] = $this->createAuthenticatedUser();
+        $conversation = $this->createConversation($this->createSite($user), ['last_message_at' => now()]);
+        $message = fn (array $attributes) => Message::factory()->create(['conversation_id' => $conversation->id, ...$attributes]);
+        $message(['sender_type' => 'visitor', 'text' => 'Old', 'read_at' => now(), 'created_at' => now()->subMinutes(3)]);
+        $message(['sender_type' => 'visitor', 'text' => 'Unread', 'read_at' => null, 'created_at' => now()->subMinutes(2)]);
+        $message(['sender_type' => 'admin', 'text' => 'Latest', 'read_at' => null, 'created_at' => now()->subMinute()]);
+
+        $this->getJson('/api/v1/admin/conversations', $this->authHeaders($token))
+            ->assertOk()
+            ->assertJsonPath('data.0.last_message', 'Latest')
+            ->assertJsonPath('data.0.unread_count', 1)
+            ->assertJsonMissingPath('data.0.visitor_token');
     }
 }

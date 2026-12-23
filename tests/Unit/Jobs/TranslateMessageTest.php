@@ -87,7 +87,8 @@ class TranslateMessageTest extends TestCase
             'text' => 'Hello',
         ]);
 
-        $job = new class($message, 'tr') extends TranslateMessage {
+        $job = new class($message, 'tr') extends TranslateMessage
+        {
             protected function makeTranslator(string $targetLanguage): GoogleTranslate
             {
                 $mock = \Mockery::mock(GoogleTranslate::class);
@@ -120,7 +121,8 @@ class TranslateMessageTest extends TestCase
             'text' => 'Hello',
         ]);
 
-        $job = new class($message, 'tr') extends TranslateMessage {
+        $job = new class($message, 'tr') extends TranslateMessage
+        {
             protected function makeTranslator(string $targetLanguage): GoogleTranslate
             {
                 $mock = \Mockery::mock(GoogleTranslate::class);

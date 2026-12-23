@@ -5,12 +5,19 @@ namespace App\Support;
 class ApiErrorCatalog
 {
     public const UNAUTHENTICATED = 'CP-AUTH-001';
+
     public const FORBIDDEN = 'CP-AUTH-002';
+
     public const VALIDATION_FAILED = 'CP-REQ-001';
+
     public const NOT_FOUND = 'CP-REQ-404';
+
     public const TOO_MANY_REQUESTS = 'CP-RATE-001';
+
     public const CONFLICT = 'CP-DOM-001';
+
     public const SERVER_ERROR = 'CP-SYS-001';
+
     public const HTTP_ERROR = 'CP-HTTP-001';
 
     public static function fromErrorKey(string $error): string

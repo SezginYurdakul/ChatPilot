@@ -18,7 +18,8 @@ Route::prefix('v1')->middleware(ValidateSiteKey::class)->group(function () {
     Route::get('site/config', [Widget\ConfigController::class, 'show']);
 
     // Start a new conversation
-    Route::post('conversations', [Widget\ConversationController::class, 'store']);
+    Route::post('conversations', [Widget\ConversationController::class, 'store'])
+        ->middleware('throttle:widget-conversations');
 
     // Conversation-scoped routes (requires X-Visitor-Token)
     Route::prefix('conversations/{conversation}')

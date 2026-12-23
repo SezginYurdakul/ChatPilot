@@ -29,10 +29,14 @@ class NewConversation implements ShouldBroadcast
         return new Channel("admin.site.{$this->conversation->site_id}");
     }
 
+    /**
+     * This channel is public, and knowing a conversation id is enough to listen to it.
+     * Send only a refresh signal; the admin panel loads details from the authenticated API.
+     */
     public function broadcastWith(): array
     {
         return [
-            'conversation' => $this->conversation->toArray(),
+            'site_id' => $this->conversation->site_id,
         ];
     }
 }

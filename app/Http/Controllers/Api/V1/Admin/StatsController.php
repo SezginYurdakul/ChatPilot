@@ -43,12 +43,13 @@ class StatsController extends Controller
         // Average AI response time in milliseconds
         $avgResponseTime = AiLog::whereIn('site_id', $siteIds)
             ->where('created_at', '>=', $since)
+            ->whereNull('error')
             ->avg('response_time_ms');
 
         // Conversations grouped by day for chart display
         $conversationsByDay = Conversation::whereIn('site_id', $siteIds)
             ->where('created_at', '>=', $since)
-            ->selectRaw("DATE(created_at) as date, COUNT(*) as count")
+            ->selectRaw('DATE(created_at) as date, COUNT(*) as count')
             ->groupByRaw('DATE(created_at)')
             ->orderBy('date')
             ->get();

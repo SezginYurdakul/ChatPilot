@@ -7,16 +7,16 @@ Built with Laravel 12, PostgreSQL, Redis, and Laravel Reverb for WebSocket suppo
 ## Features
 
 - **Multi-site support** — Manage multiple websites from a single installation
-- **AI auto-reply** — Pluggable AI providers (Gemini, OpenAI) respond when admins are offline
+- **AI auto-reply** — Pluggable AI providers (Gemini, OpenAI, Claude) respond when admins are offline
 - **Real-time messaging** — WebSocket-powered via Laravel Reverb (typing indicators, instant delivery)
 - **Auto-translation** — Messages translated between admin and visitor languages via Google Translate
 - **Admin presence** — Real-time online/offline status with heartbeat; AI only responds when admin is offline
 - **Admin panel** — Built-in SPA at `/admin` with Alpine.js (dashboard, conversations, sites)
 - **Schema-driven settings** — Add new site settings without code changes
-- **Rate limiting** — Per-site configurable message throttling
+- **Rate limiting** — Per-site message throttling, per-client conversation limits, and a per-site cap on AI requests
 - **Usage tracking** — Token counts, response times, and error logs for every AI call
 - **Role-based access** — Super admin and admin roles with middleware-protected endpoints
-- **Test suite** — 99 tests with 249 assertions covering all endpoints and services
+- **Test suite** — Feature and unit tests covering all endpoints and services
 
 ## Architecture
 
@@ -43,12 +43,12 @@ Built with Laravel 12, PostgreSQL, Redis, and Laravel Reverb for WebSocket suppo
 
 | Component | Technology |
 |-----------|-----------|
-| Framework | Laravel 12, PHP 8.2+ |
+| Framework | Laravel 12, PHP 8.4+ (Docker images and CI use 8.5) |
 | Database | PostgreSQL 16 |
 | Cache / Queue | Redis 7 |
 | WebSocket | Laravel Reverb |
 | Auth | Laravel Sanctum (token-based) |
-| AI Providers | Google Gemini, OpenAI (pluggable) |
+| AI Providers | Google Gemini, OpenAI, Anthropic Claude (pluggable) |
 | Translation | Google Translate (`stichoza/google-translate-php`) |
 | Admin Frontend | Alpine.js + Tailwind CSS |
 | Containerization | Docker Compose |
@@ -128,6 +128,8 @@ Used by the chat widget embedded on customer websites. Authenticated via `X-Site
 | `POST` | `/v1/conversations` | Start a new conversation |
 | `GET` | `/v1/conversations/{id}/messages` | Get message history |
 | `POST` | `/v1/conversations/{id}/messages` | Send a visitor message |
+| `POST` | `/v1/conversations/{id}/heartbeat` | Mark visitor online (30s TTL, the widget calls it every 10s) |
+| `POST` | `/v1/conversations/{id}/offline` | Mark visitor offline |
 
 **Required headers:**
 ```
@@ -171,7 +173,7 @@ Super admin only.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/v1/admin/presence/heartbeat` | Mark admin online (45s TTL, call every 30s) |
+| `POST` | `/v1/admin/presence/heartbeat` | Mark admin online (30s TTL, the panel calls it every 10s) |
 | `POST` | `/v1/admin/presence/offline` | Mark admin offline (on logout/tab close) |
 
 ### Admin User Management (Super Admin Only)
@@ -202,6 +204,7 @@ ChatPilot supports multiple AI providers through a pluggable interface. Each sit
 |----------|---------------|-------------|
 | Google Gemini | gemini-2.5-flash-lite | `gemini` |
 | OpenAI | gpt-4o-mini | `openai` |
+| Anthropic Claude | claude-opus-5-6 (set `CLAUDE_MODEL` to change it) | `claude` |
 | None (manual only) | — | `none` |
 
 ### Configuring AI for a Site
@@ -232,7 +235,8 @@ Visitor sends message
     → Saves AI response as message (sender_type: "ai")
     → Broadcasts message via WebSocket
     → Logs token usage and response time to ai_logs table
-  → On failure: sends fallback message + logs error
+  → On 429/5xx: retries up to 3 times
+  → On final failure: sends fallback message + logs error
 
 Admin sends message
   → MessageObserver detects new admin message
@@ -244,10 +248,10 @@ Admin sends message
 1. Create a class implementing `AiProviderInterface`:
 
 ```php
-// app/Services/Ai/ClaudeProvider.php
-class ClaudeProvider implements AiProviderInterface
+// app/Services/Ai/MistralProvider.php
+class MistralProvider implements AiProviderInterface
 {
-    public function __construct(private string $apiKey, private string $model = 'claude-sonnet-4-6') {}
+    public function __construct(private string $apiKey, private string $model = 'your-model') {}
 
     public function chat(string $message, array $history, string $systemPrompt): array
     {
@@ -268,7 +272,8 @@ class ClaudeProvider implements AiProviderInterface
 'providers' => [
     'gemini'  => GeminiProvider::class,
     'openai'  => OpenAiProvider::class,
-    'claude'  => ClaudeProvider::class,  // ← add this
+    'claude'  => ClaudeProvider::class,
+    'mistral' => MistralProvider::class,  // ← add this
 ],
 ```
 
@@ -286,13 +291,16 @@ ChatPilot uses Laravel Reverb for WebSocket broadcasting on two channel families
 | `MessageTranslated` | `{message_id, translations}` | Translation ready for a message |
 | `TypingStarted` | `{sender_type: "ai"\|"admin"\|"visitor"}` | Someone started typing |
 | `MessageRead` | `{read_at: "ISO8601"}` | Admin marks messages as read |
+| `VisitorStatusChanged` | `{visitor_online: bool}` | Visitor goes online/offline |
 
 ### Admin Channel: `admin.site.{siteId}`
 
 | Event | Payload | Trigger |
 |-------|---------|---------|
-| `NewConversation` | `{conversation: {...}}` | Visitor starts a new conversation |
+| `NewConversation` | `{site_id}` | Visitor starts a new conversation (clients reload the list from the API) |
 | `AdminStatusChanged` | `{online: bool}` | Admin goes online/offline |
+
+Both channel families are public. Anyone who knows a conversation id can listen to it, so never send conversation ids or visitor tokens to `admin.site.{siteId}`.
 
 ### Connecting from the Widget
 
@@ -394,6 +402,7 @@ app/
     ├── SettingsValidator.php         # Dynamic validation from schema
     └── Ai/
         ├── AiProviderInterface.php
+        ├── ClaudeProvider.php
         ├── GeminiProvider.php
         └── OpenAiProvider.php
 
@@ -456,9 +465,16 @@ REVERB_HOST=reverb
 REVERB_PORT=9090
 
 # AI (optional — can also be configured per site via the admin API)
-CHATPILOT_DEFAULT_AI_PROVIDER=none   # gemini, openai, or none
+CHATPILOT_DEFAULT_AI_PROVIDER=none   # gemini, openai, claude, or none
 CHATPILOT_DEFAULT_AI_KEY=            # fallback API key if site has none
 GEMINI_API_KEY=                      # for app-level Gemini access
+CLAUDE_API_KEY=                      # for app-level Claude access
+CLAUDE_MODEL=claude-opus-5-6
+
+# Limits and sessions (optional)
+CHATPILOT_CONVERSATIONS_PER_MINUTE=5 # new conversations per client IP and site (raise for load tests)
+CHATPILOT_CONVERSATIONS_PER_HOUR=30
+SANCTUM_EXPIRATION=10080             # admin login lifetime in minutes (7 days)
 
 # Observability (optional)
 SENTRY_DSN=                          # enables Sentry capture when sentry-laravel is installed
@@ -548,8 +564,10 @@ cp .env.example .env
 #   POSTGRES_VOLUME_NAME=chatpilot_postgres_data
 #   DB_PASSWORD=<strong-password>
 #   APP_URL=https://your-domain.com
-#   REVERB_APP_KEY=<random-string>
-#   REVERB_APP_SECRET=<random-string>
+#   REVERB_APP_KEY=chatpilot-reverb-key (public; the widget uses this value unless you pass wsKey to init)
+#   REVERB_APP_SECRET=<random-string>   (deploy.sh stops if this is still the example value)
+#   VITE_REVERB_APP_KEY=<same as REVERB_APP_KEY>, VITE_REVERB_HOST=your-domain.com,
+#   VITE_REVERB_PORT=443, VITE_REVERB_SCHEME=https
 nano .env
 
 # Deploy (builds, starts containers, runs migrations)
@@ -656,8 +674,8 @@ Do not run tests with `docker compose exec app php artisan test` on live/dev dat
 CI runs both style checks and the full PHPUnit suite on every push and pull request via GitHub Actions (`.github/workflows/ci.yml`).
 
 Tests use SQLite in-memory database with `RefreshDatabase` trait. The suite includes:
-- **Feature tests (72):** Auth (login, logout, user), Widget API, Admin Conversations, Admin Sites, Admin Stats, Admin Presence, Admin User Management, Health
-- **Unit tests (27):** AiService, SettingsValidator, MessageObserver, TranslateMessage, EnsureSuperAdmin
+- **Feature tests:** Auth (login, logout, user), Widget API, Admin Conversations, Admin Sites, Admin Stats, Admin Presence, Admin User Management, Health
+- **Unit tests:** AiService, ClaudeProvider, ProcessAiResponse, SettingsValidator, MessageObserver, TranslateMessage, EnsureSuperAdmin
 
 ## Postman Collection
 

@@ -1,5 +1,7 @@
 <?php
 
+$languages = ['en', 'nl', 'de', 'fr', 'es', 'pt', 'tr', 'zh', 'ja', 'ko', 'ar', 'ru', 'hi'];
+
 return [
 
     /*
@@ -42,10 +44,14 @@ return [
     'rate_limit' => [
         'cooldown_seconds' => 3,
         'max_messages_per_hour' => 50,
+
+        // New conversations per client IP and site
+        'conversations_per_minute' => env('CHATPILOT_CONVERSATIONS_PER_MINUTE', 5),
+        'conversations_per_hour' => env('CHATPILOT_CONVERSATIONS_PER_HOUR', 30),
     ],
 
     'translation' => [
-        'allowed_languages' => ['en', 'nl', 'de', 'fr', 'es', 'pt', 'tr', 'zh', 'ja', 'ko', 'ar', 'ru', 'hi'],
+        'allowed_languages' => $languages,
     ],
 
     'observability' => [
@@ -63,12 +69,21 @@ return [
     | settings forms. Adding a new entry here automatically exposes it
     | in the API and frontend — no code changes needed.
     |
+    | An entry with 'fields' is a group (settings.group.field). An entry with
+    | 'type' is a single top-level setting (settings.field).
+    |
     | Bump the version whenever the schema changes so the frontend
     | knows to refresh its cached form structure.
     |
     */
-    'settings_schema_version' => '1.0.0',
+    'settings_schema_version' => '1.1.0',
     'settings_schema' => [
+        'language' => [
+            'label' => 'Admin language',
+            'type' => 'select',
+            'default' => 'en',
+            'options' => $languages,
+        ],
         'rate_limit' => [
             'label' => 'Rate Limiting',
             'fields' => [
@@ -136,6 +151,7 @@ return [
         'max_history_messages' => 10,
         'timeout' => 30,
         'max_requests_per_minute' => 10,
+        'claude_model' => env('CLAUDE_MODEL', 'claude-opus-5-6'),
 
         /*
         |----------------------------------------------------------------------
@@ -150,7 +166,7 @@ return [
         'providers' => [
             'gemini' => \App\Services\Ai\GeminiProvider::class,
             'openai' => \App\Services\Ai\OpenAiProvider::class,
-            // 'claude' => \App\Services\Ai\ClaudeProvider::class,
+            'claude' => \App\Services\Ai\ClaudeProvider::class,
         ],
     ],
 

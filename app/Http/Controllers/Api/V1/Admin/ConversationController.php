@@ -7,6 +7,7 @@ use App\Events\MessageSent;
 use App\Http\Controllers\Controller;
 use App\Jobs\TranslateMessage;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Support\VisitorPresence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,16 @@ class ConversationController extends Controller
 
         $query = Conversation::whereIn('site_id', $siteIds)
             ->with('site:id,name')
+            ->withCount(['messages as unread_count' => fn ($q) => $q
+                ->where('sender_type', 'visitor')
+                ->whereNull('read_at'),
+            ])
+            ->addSelect(['last_message' => Message::select('text')
+                ->whereColumn('conversation_id', 'conversations.id')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->limit(1),
+            ])
             ->orderByDesc('last_message_at');
 
         if ($status = $request->query('status')) {

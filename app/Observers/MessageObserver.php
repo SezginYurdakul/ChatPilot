@@ -29,6 +29,7 @@ class MessageObserver
             if ($visitorLang !== '' && $visitorLang !== $messageLang) {
                 TranslateMessage::dispatch($message, $visitorLang);
             }
+
             return;
         }
 

@@ -2,9 +2,7 @@
 
 namespace Tests\Unit\Services;
 
-use App\Models\Conversation;
 use App\Models\Message;
-use App\Models\Site;
 use App\Services\AiService;
 use RuntimeException;
 use Tests\TestCase;
@@ -113,5 +111,22 @@ class AiServiceTest extends TestCase
         $history = (new AiService)->buildHistory($site, $conversation);
 
         $this->assertCount(3, $history);
+    }
+
+    public function test_build_history_leaves_out_the_message_being_answered(): void
+    {
+        $site = $this->createSite($this->createUser());
+        $conversation = $this->createConversation($site);
+        $message = fn (string $text) => Message::factory()->create([
+            'conversation_id' => $conversation->id,
+            'sender_type' => 'visitor',
+            'text' => $text,
+        ]);
+        $message('First');
+        $current = $message('Current');
+
+        $history = (new AiService)->buildHistory($site, $conversation, $current);
+
+        $this->assertSame(['First'], array_column($history, 'content'));
     }
 }

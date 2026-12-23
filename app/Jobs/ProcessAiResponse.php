@@ -7,14 +7,17 @@ use App\Events\TypingStarted;
 use App\Models\AiLog;
 use App\Models\Conversation;
 use App\Services\AiService;
-use Illuminate\Http\Client\RequestException;
+use App\Support\AdminPresence;
+use DateTimeInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Async queue job that generates an AI response for a conversation.
@@ -32,12 +35,24 @@ class ProcessAiResponse implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 3;
-    public int $timeout = 30;
+    // Waiting for the rate limit is not a failure: retryUntil() bounds that, and only errors count here.
+    public int $maxExceptions = 3;
+
+    // Longer than chatpilot.ai.timeout, so a slow provider fails in handle() instead of killing the worker.
+    public int $timeout = 45;
+
+    public bool $failOnTimeout = true;
+
+    public array $backoff = [3, 10];
 
     public function __construct(
         public Conversation $conversation,
     ) {}
+
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addMinutes(3);
+    }
 
     /**
      * Execute the job: call AI provider and save the response.
@@ -46,6 +61,11 @@ class ProcessAiResponse implements ShouldQueue
     {
         $conversation = $this->conversation;
         $site = $conversation->site;
+
+        // An admin came online while this job was waiting for a retry: leave the reply to them.
+        if ($this->attempts() > 1 && AdminPresence::isOnline((string) $site->id)) {
+            return;
+        }
 
         // Show "AI is typing..." indicator in the widget. A failed broadcast must not block the reply.
         rescue(fn () => TypingStarted::dispatch($conversation->id, 'ai'));
@@ -58,17 +78,18 @@ class ProcessAiResponse implements ShouldQueue
             $systemPrompt .= "\n\nThe visitor's name is: {$conversation->visitor_name}";
         }
 
-        $history = $aiService->buildHistory($site, $conversation);
-
         // Get the latest visitor message to send to the AI
         $lastMessage = $conversation->messages()
             ->where('sender_type', 'visitor')
             ->latest('created_at')
+            ->latest('id')
             ->first();
 
         if (! $lastMessage) {
             return;
         }
+
+        $history = $aiService->buildHistory($site, $conversation, $lastMessage);
 
         $startTime = microtime(true);
         $error = null;
@@ -87,8 +108,8 @@ class ProcessAiResponse implements ShouldQueue
             $conversation->update(['last_message_at' => now()]);
 
             // Broadcast the AI message to the widget in real-time
-            MessageSent::dispatch($aiMessage);
-        } catch (\Throwable $e) {
+            rescue(fn () => MessageSent::dispatch($aiMessage));
+        } catch (Throwable $e) {
             // Let transient provider issues retry (429/5xx) instead of immediate fallback.
             if ($e instanceof RequestException) {
                 $status = $e->response?->status();
@@ -108,14 +129,7 @@ class ProcessAiResponse implements ShouldQueue
                 'attempt' => $this->attempts(),
             ]);
 
-            // Save a fallback message so the visitor isn't left waiting
-            $fallbackMessage = $conversation->messages()->create([
-                'sender_type' => 'ai',
-                'text' => 'Sorry, I am currently unavailable. An admin will respond shortly.',
-                'created_at' => now(),
-            ]);
-
-            MessageSent::dispatch($fallbackMessage);
+            $this->sendFallbackMessage();
         }
 
         $responseTimeMs = (int) ((microtime(true) - $startTime) * 1000);
@@ -135,8 +149,42 @@ class ProcessAiResponse implements ShouldQueue
     }
 
     /**
+     * All retries are used up (provider kept failing, or the rate limit never cleared).
+     */
+    public function failed(?Throwable $e): void
+    {
+        $this->sendFallbackMessage();
+
+        AiLog::create([
+            'conversation_id' => $this->conversation->id,
+            'site_id' => $this->conversation->site_id,
+            'provider' => $this->conversation->site->ai_provider,
+            'model' => 'unknown',
+            'prompt_tokens' => 0,
+            'completion_tokens' => 0,
+            'response_time_ms' => 0,
+            'error' => $e?->getMessage() ?? 'Unknown error',
+            'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * Tell the visitor that no AI reply is coming, so they aren't left waiting.
+     */
+    private function sendFallbackMessage(): void
+    {
+        $message = $this->conversation->messages()->create([
+            'sender_type' => 'ai',
+            'text' => 'Sorry, I am currently unavailable. An admin will respond shortly.',
+            'created_at' => now(),
+        ]);
+
+        rescue(fn () => MessageSent::dispatch($message));
+    }
+
+    /**
      * Rate limit AI requests to prevent abuse and API cost overruns.
-     * Max 10 AI requests per minute per site.
+     * The limit (per site) is chatpilot.ai.max_requests_per_minute.
      */
     public function middleware(): array
     {

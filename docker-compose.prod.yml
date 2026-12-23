@@ -1,5 +1,15 @@
+x-vite-build: &vite-build
+  # Vite bakes these into the admin bundle at build time; .env itself is not copied into the image
+  args:
+    VITE_APP_NAME: ${VITE_APP_NAME:-ChatPilot}
+    VITE_REVERB_APP_KEY: ${VITE_REVERB_APP_KEY}
+    VITE_REVERB_HOST: ${VITE_REVERB_HOST}
+    VITE_REVERB_PORT: ${VITE_REVERB_PORT}
+    VITE_REVERB_SCHEME: ${VITE_REVERB_SCHEME}
+
 services:
   app:
+    build: *vite-build
     restart: unless-stopped
     environment:
       LOG_CHANNEL: stderr
@@ -23,12 +33,14 @@ services:
     restart: unless-stopped
 
   reverb:
+    build: *vite-build
     restart: unless-stopped
     environment:
       LOG_CHANNEL: stderr
       LOG_STACK: stderr
 
   queue:
+    build: *vite-build
     restart: unless-stopped
     environment:
       LOG_CHANNEL: stderr

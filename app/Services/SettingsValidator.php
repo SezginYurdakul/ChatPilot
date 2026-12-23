@@ -28,6 +28,12 @@ class SettingsValidator
         $rules = ['settings' => 'nullable|array'];
 
         foreach ($schema as $group => $groupDef) {
+            if (isset($groupDef['type'])) {
+                $rules["settings.{$group}"] = self::buildFieldRule($groupDef);
+
+                continue;
+            }
+
             foreach ($groupDef['fields'] ?? [] as $field => $fieldDef) {
                 $key = "settings.{$group}.{$field}";
                 $rules[$key] = self::buildFieldRule($fieldDef);
@@ -41,10 +47,10 @@ class SettingsValidator
      * Strip any keys from the input settings that are not defined in the schema.
      *
      * Prevents unknown/garbage keys from polluting the settings JSON.
-     * Only top-level groups and their declared fields are allowed through.
+     * Only declared top-level settings, groups and group fields are allowed through.
      *
      * @param  array  $input  Raw settings array from the request
-     * @return array  Filtered settings containing only schema-defined keys
+     * @return array Filtered settings containing only schema-defined keys
      */
     public static function filterUnknownKeys(array $input): array
     {
@@ -54,6 +60,15 @@ class SettingsValidator
         foreach ($input as $group => $fields) {
             // Reject groups not defined in schema
             if (! isset($schema[$group])) {
+                continue;
+            }
+
+            // Top-level setting, not a group
+            if (isset($schema[$group]['type'])) {
+                if (is_scalar($fields)) {
+                    $filtered[$group] = $fields;
+                }
+
                 continue;
             }
 
@@ -99,7 +114,7 @@ class SettingsValidator
 
             case 'select':
                 if (isset($fieldDef['options'])) {
-                    $parts[] = 'in:' . implode(',', $fieldDef['options']);
+                    $parts[] = 'in:'.implode(',', $fieldDef['options']);
                 }
                 break;
         }

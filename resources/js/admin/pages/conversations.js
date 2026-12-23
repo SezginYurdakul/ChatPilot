@@ -192,7 +192,7 @@ export function conversationsPage() {
                 window.Echo.channel(`conversation.${conversationId}`)
                     .listen('MessageSent', (event) => this.handleRealtimeMessage(event?.message))
                     .listen('MessageRead', () => this.handleRealtimeRead(conversationId))
-                    .listen('VisitorStatusChanged', (event) => this.handleVisitorStatus(conversationId, event?.online))
+                    .listen('VisitorStatusChanged', (event) => this.handleVisitorStatus(conversationId, event?.visitor_online))
 
                 this._boundConversationIds.add(conversationId)
             }

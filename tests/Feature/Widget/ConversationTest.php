@@ -58,4 +58,32 @@ class ConversationTest extends TestCase
 
         $response->assertStatus(201);
     }
+
+    public function test_new_conversation_broadcast_exposes_no_conversation_data(): void
+    {
+        $site = $this->createSite($this->createUser());
+        $conversation = $this->createConversation($site);
+
+        // The channel is public: the token or the id would let anyone read the chat.
+        $this->assertSame(['site_id' => $site->id], (new NewConversation($conversation))->broadcastWith());
+    }
+
+    public function test_conversation_creation_is_rate_limited_per_client(): void
+    {
+        config(['chatpilot.rate_limit.conversations_per_minute' => 2]);
+        $site = $this->createSite($this->createUser());
+        $headers = $this->widgetHeaders($site->api_key);
+
+        $this->postJson('/api/v1/conversations', [], $headers)->assertCreated();
+        $this->postJson('/api/v1/conversations', [], $headers)->assertCreated();
+        $response = $this->postJson('/api/v1/conversations', [], $headers)
+            ->assertStatus(429)
+            ->assertJsonPath('error', 'too_many_requests');
+        $this->assertGreaterThan(0, $response->json('retry_after'));
+
+        // Another client is not affected
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+            ->postJson('/api/v1/conversations', [], $headers)
+            ->assertCreated();
+    }
 }

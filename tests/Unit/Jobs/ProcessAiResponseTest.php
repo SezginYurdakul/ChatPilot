@@ -10,6 +10,7 @@ use App\Services\Ai\AiProviderInterface;
 use App\Services\AiService;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use RuntimeException;
 use Tests\TestCase;
@@ -70,5 +71,59 @@ class ProcessAiResponseTest extends TestCase
         (new ProcessAiResponse($conversation))->handle($ai);
 
         return $conversation;
+    }
+
+    public function test_failed_job_sends_a_fallback_message_and_logs_the_error(): void
+    {
+        $conversation = $this->createConversation($this->createSite($this->createUser(), ['ai_provider' => 'openai']));
+
+        (new ProcessAiResponse($conversation))->failed(new RuntimeException('Provider down'));
+
+        $this->assertSame(1, $conversation->messages()->where('sender_type', 'ai')->count());
+        $this->assertDatabaseHas('ai_logs', ['conversation_id' => $conversation->id, 'error' => 'Provider down']);
+    }
+
+    public function test_provider_outage_is_retried_and_then_answered_once(): void
+    {
+        config(['queue.default' => 'database']);
+        Http::fake(['*' => Http::response('', 503)]);
+        $conversation = $this->createConversation($this->createSite($this->createUser(), [
+            'ai_provider' => 'openai',
+            'ai_api_key' => 'key',
+        ]));
+        Message::factory()->create(['conversation_id' => $conversation->id, 'sender_type' => 'visitor']);
+
+        // Run a real worker over the job and its retries
+        for ($i = 0; $i < 5; $i++) {
+            $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+            $this->travel(15)->seconds();
+        }
+
+        $this->assertCount(3, Http::recorded(fn ($request) => str_contains($request->url(), 'openai')));
+        $this->assertSame(1, $conversation->messages()->where('sender_type', 'ai')->count());
+        $this->assertDatabaseCount('jobs', 0);
+    }
+
+    public function test_ai_requests_are_limited_per_site(): void
+    {
+        config(['queue.default' => 'database', 'chatpilot.ai.max_requests_per_minute' => 2]);
+        Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => 'Hi']]]])]);
+        $conversation = $this->createConversation($this->createSite($this->createUser(), [
+            'ai_provider' => 'openai',
+            'ai_api_key' => 'key',
+        ]));
+        $aiRequests = fn () => count(Http::recorded(fn ($request) => str_contains($request->url(), 'openai')));
+        Message::factory()->count(5)->create(['conversation_id' => $conversation->id, 'sender_type' => 'visitor']);
+
+        $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+        $this->assertSame(2, $aiRequests());
+
+        // Waiting for the limit does not use up attempts: the rest is answered in later minutes
+        for ($i = 0; $i < 2; $i++) {
+            $this->travel(65)->seconds();
+            $this->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+        }
+        $this->assertSame(5, $aiRequests());
+        $this->assertDatabaseMissing('messages', ['text' => 'Sorry, I am currently unavailable. An admin will respond shortly.']);
     }
 }

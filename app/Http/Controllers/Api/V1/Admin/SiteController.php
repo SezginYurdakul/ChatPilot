@@ -8,6 +8,8 @@ use App\Services\SettingsValidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\In;
 
 class SiteController extends Controller
 {
@@ -28,7 +30,7 @@ class SiteController extends Controller
         $request->validate(array_merge([
             'name' => 'required|string|max:255',
             'domain' => 'required|string|max:255',
-            'ai_provider' => 'nullable|in:gemini,openai,claude,none',
+            'ai_provider' => ['nullable', $this->aiProviderRule()],
             'ai_api_key' => 'nullable|string',
             'ai_system_prompt' => 'nullable|string',
         ], SettingsValidator::rules()));
@@ -36,7 +38,7 @@ class SiteController extends Controller
         $site = Site::create([
             'name' => $request->input('name'),
             'domain' => $request->input('domain'),
-            'api_key' => 'sk_' . Str::random(60),
+            'api_key' => 'sk_'.Str::random(60),
             'ai_provider' => $request->input('ai_provider', 'none'),
             'ai_api_key' => $request->input('ai_api_key'),
             'ai_system_prompt' => $request->input('ai_system_prompt'),
@@ -64,7 +66,7 @@ class SiteController extends Controller
         $request->validate(array_merge([
             'name' => 'sometimes|string|max:255',
             'domain' => 'sometimes|string|max:255',
-            'ai_provider' => 'sometimes|in:gemini,openai,claude,none',
+            'ai_provider' => ['sometimes', $this->aiProviderRule()],
             'ai_api_key' => 'nullable|string',
             'ai_system_prompt' => 'nullable|string',
             'is_active' => 'sometimes|boolean',
@@ -117,13 +119,21 @@ class SiteController extends Controller
         $this->authorizeSiteAccess($request, $site);
 
         $site->update([
-            'api_key' => 'sk_' . Str::random(60),
+            'api_key' => 'sk_'.Str::random(60),
         ]);
 
         return response()->json([
             'api_key' => $site->api_key,
             'message' => 'API key regenerated. Update your widget script.',
         ]);
+    }
+
+    /**
+     * Accept only providers that have an implementation registered in config.
+     */
+    private function aiProviderRule(): In
+    {
+        return Rule::in(['none', ...array_keys(config('chatpilot.ai.providers'))]);
     }
 
     private function authorizeSiteAccess(Request $request, Site $site): void

@@ -36,7 +36,12 @@ COPY . .
 # Finish composer install (autoload, post-scripts)
 RUN composer dump-autoload --optimize
 
-# Build frontend assets
+# Build frontend assets (values come from build args in docker-compose.prod.yml)
+ARG VITE_APP_NAME
+ARG VITE_REVERB_APP_KEY
+ARG VITE_REVERB_HOST
+ARG VITE_REVERB_PORT
+ARG VITE_REVERB_SCHEME
 RUN npm run build && rm -rf node_modules
 
 # Cache Laravel config, routes, views

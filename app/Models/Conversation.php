@@ -21,6 +21,10 @@ class Conversation extends Model
         'last_message_at',
     ];
 
+    protected $hidden = [
+        'visitor_token',
+    ];
+
     protected function casts(): array
     {
         return [

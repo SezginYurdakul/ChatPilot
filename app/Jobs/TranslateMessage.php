@@ -21,6 +21,7 @@ class TranslateMessage implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public int $tries = 2;
+
     public int $timeout = 15;
 
     public function __construct(

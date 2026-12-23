@@ -72,4 +72,15 @@ class LoginTest extends TestCase
             ->assertJsonValidationErrors(['email']);
     }
 
+    public function test_token_expires_after_a_week(): void
+    {
+        [, $token] = $this->createAuthenticatedUser();
+
+        $this->travel(6)->days();
+        $this->getJson('/api/v1/auth/user', $this->authHeaders($token))->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->travel(2)->days();
+        $this->getJson('/api/v1/auth/user', $this->authHeaders($token))->assertStatus(401);
+    }
 }

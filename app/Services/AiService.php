@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\Site;
 use App\Services\Ai\AiProviderInterface;
 use RuntimeException;
@@ -43,14 +45,18 @@ class AiService
      * Build conversation history array from the last N messages.
      * Converts Message models to the generic {role, content} format
      * that all providers understand.
+     *
+     * Pass the message being answered as $except: providers receive it separately.
      */
-    public function buildHistory(Site $site, \App\Models\Conversation $conversation): array
+    public function buildHistory(Site $site, Conversation $conversation, ?Message $except = null): array
     {
         $maxMessages = $site->settings['ai']['max_history_messages']
             ?? config('chatpilot.ai.max_history_messages');
 
         $messages = $conversation->messages()
+            ->when($except, fn ($query) => $query->whereKeyNot($except->getKey()))
             ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->limit($maxMessages)
             ->get()
             ->reverse();
